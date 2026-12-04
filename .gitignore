@@ -1,0 +1,71 @@
+# ==========================================
+# DOCUFLOW AI - GIT IGNORE CONFIGURATION
+# ==========================================
+
+# Python virtual environments
+.venv/
+venv/
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+
+# Frontend dependencies and build files
+node_modules/
+dist/
+build/
+
+# AI model weights
+models/
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.onnx
+
+# Private documents and runtime storage
+uploads/
+storage/
+private_data/
+datasets/private/
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+postgres_data/
+qdrant_data/
+redis_data/
+
+# Logs and temporary files
+logs/
+*.log
+temp/
+tmp/
+
+# Testing and coverage files
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Code analysis cache
+.mypy_cache/
+.ruff_cache/
+
+# IDE configuration
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
