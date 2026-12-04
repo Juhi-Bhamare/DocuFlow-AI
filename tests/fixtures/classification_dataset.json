@@ -1,0 +1,170 @@
+[
+    {
+        "id": "CLS-001",
+        "name": "Wholesale goods invoice",
+        "expected_type": "invoice",
+        "difficulty": "easy",
+        "text": "METRO WHOLESALE SUPPLIES\nTAX INVOICE\nInvoice No: MW-7821\nDate: 02 December 2026\nCustomer: Example Retailers\nOffice supplies: 15000.00\nGST: 2700.00\nTotal Amount Due: 17700.00\nPayment Terms: Net 30\nCurrency: INR"
+    },
+    {
+        "id": "CLS-002",
+        "name": "Consulting bill without invoice title",
+        "expected_type": "invoice",
+        "difficulty": "medium",
+        "text": "ORBIT CONSULTING\nBilling Reference: OC-459\nProfessional consulting services for November\nService Charges: 35000.00\nTax: 6300.00\nAmount Payable: 41300.00\nPlease remit payment within 15 days."
+    },
+    {
+        "id": "CLS-003",
+        "name": "Fully paid supplier invoice",
+        "expected_type": "invoice",
+        "difficulty": "hard",
+        "text": "SILVERLINE EQUIPMENT\nSALES INVOICE\nInvoice Number: SL-541\nIndustrial tools: 48000.00\nTax: 8640.00\nInvoice Total: 56640.00\nPayment Status: PAID\nOutstanding Balance: 0.00"
+    },
+    {
+        "id": "CLS-004",
+        "name": "Utility bill",
+        "expected_type": "invoice",
+        "difficulty": "medium",
+        "text": "CITY ELECTRICITY SERVICES\nMONTHLY ELECTRICITY BILL\nConsumer Number: 785412\nBilling Period: November 2026\nElectricity Charges: 2150.00\nAdditional Charges: 150.00\nTotal Payable: 2300.00\nDue Date: 20 December 2026"
+    },
+    {
+        "id": "CLS-005",
+        "name": "International service invoice",
+        "expected_type": "invoice",
+        "difficulty": "easy",
+        "text": "NORTHSTAR DIGITAL LLC\nCOMMERCIAL INVOICE\nInvoice ID: NS-9302\nWebsite maintenance services\nSubtotal: USD 850.00\nTax: USD 0.00\nTotal Due: USD 850.00\nPayment requested by bank transfer."
+    },
+    {
+        "id": "CLS-006",
+        "name": "Invoice with receipt reference",
+        "expected_type": "invoice",
+        "difficulty": "hard",
+        "text": "BLUEWAVE SYSTEMS\nINVOICE BW-619\nSoftware implementation: 24000.00\nTax: 4320.00\nInvoice Total: 28320.00\nAdvance payment received: 10000.00\nAdvance Receipt Reference: AR-318\nRemaining Amount Due: 18320.00"
+    },
+    {
+        "id": "CLS-007",
+        "name": "Restaurant payment receipt",
+        "expected_type": "receipt",
+        "difficulty": "easy",
+        "text": "THE CORNER CAFE\nPAYMENT RECEIPT\nReceipt No: CF-712\nFood and beverages: 860.00\nTax: 43.00\nTotal Paid: 903.00\nPayment Method: Card\nTransaction Approved\nThank you for visiting."
+    },
+    {
+        "id": "CLS-008",
+        "name": "Pharmacy purchase confirmation",
+        "expected_type": "receipt",
+        "difficulty": "medium",
+        "text": "WELLNESS PHARMACY\nTransaction ID: WP-8291\nProducts purchased: 4\nAmount Paid: 645.00\nPayment Method: UPI\nPayment Successful\nGoods collected by customer."
+    },
+    {
+        "id": "CLS-009",
+        "name": "Rent payment acknowledgement",
+        "expected_type": "receipt",
+        "difficulty": "easy",
+        "text": "RENT RECEIPT\nReceipt Number: RR-2026-84\nReceived from: Example Tenant\nRent for November 2026\nAmount Received: INR 18000\nPayment received in full.\nAcknowledged by property manager."
+    },
+    {
+        "id": "CLS-010",
+        "name": "Payment receipt referencing invoice",
+        "expected_type": "receipt",
+        "difficulty": "hard",
+        "text": "CRESCENT SERVICES\nPAYMENT ACKNOWLEDGEMENT\nReceipt Reference: CR-816\nReceived against Invoice CS-441\nAmount Received: 12500.00\nPayment Method: Bank Transfer\nThis document confirms settlement of the referenced invoice."
+    },
+    {
+        "id": "CLS-011",
+        "name": "Parking transaction receipt",
+        "expected_type": "receipt",
+        "difficulty": "medium",
+        "text": "CENTRAL CITY PARKING\nTransaction: PK-901\nParking duration: 3 hours\nParking fee: 120.00\nCash received: 150.00\nChange returned: 30.00\nPayment completed.\nThank you."
+    },
+    {
+        "id": "CLS-012",
+        "name": "Tuition fee payment confirmation",
+        "expected_type": "receipt",
+        "difficulty": "medium",
+        "text": "HORIZON LEARNING CENTRE\nFEE PAYMENT CONFIRMATION\nTransaction Reference: HL-583\nCourse Fee Received: 8500.00\nPayment Status: Successful\nNo outstanding balance.\nThis acknowledges receipt of the student's payment."
+    },
+    {
+        "id": "CLS-013",
+        "name": "Bank account statement",
+        "expected_type": "other",
+        "difficulty": "medium",
+        "text": "EXAMPLE BANK\nSAVINGS ACCOUNT STATEMENT\nStatement Period: November 2026\nOpening Balance: 45000.00\nTotal Credits: 25000.00\nTotal Debits: 12000.00\nClosing Balance: 58000.00\nThis statement summarizes account activity."
+    },
+    {
+        "id": "CLS-014",
+        "name": "Job offer letter",
+        "expected_type": "other",
+        "difficulty": "easy",
+        "text": "OFFER OF EMPLOYMENT\nDear Candidate,\nWe are pleased to offer you the position of Junior Software Engineer.\nAnnual Compensation: INR 480000\nJoining Date: 04 January 2027\nPlease confirm your acceptance of this employment offer."
+    },
+    {
+        "id": "CLS-015",
+        "name": "Purchase order",
+        "expected_type": "other",
+        "difficulty": "hard",
+        "text": "ALPHA MANUFACTURING\nPURCHASE ORDER\nPO Number: PO-813\nSupplier: Example Hardware\nRequested Quantity: 100 units\nUnit Price: 150.00\nEstimated Order Value: 15000.00\nPlease supply the listed goods.\nAn invoice should be issued after delivery."
+    },
+    {
+        "id": "CLS-016",
+        "name": "Price quotation",
+        "expected_type": "other",
+        "difficulty": "hard",
+        "text": "EVEREST SOLUTIONS\nPRICE QUOTATION\nQuotation Number: QT-915\nProposed installation services: 22000.00\nEstimated Tax: 3960.00\nEstimated Total: 25960.00\nQuotation valid for 30 days.\nThis is an estimate and does not request payment."
+    },
+    {
+        "id": "CLS-017",
+        "name": "Delivery note",
+        "expected_type": "other",
+        "difficulty": "medium",
+        "text": "RIVERDALE LOGISTICS\nDELIVERY NOTE\nDelivery Reference: DN-472\nRelated Invoice: INV-852\nItems delivered: 12 packages\nGoods received in satisfactory condition.\nRecipient signature confirms delivery only."
+    },
+    {
+        "id": "CLS-018",
+        "name": "Academic marksheet",
+        "expected_type": "other",
+        "difficulty": "easy",
+        "text": "ACADEMIC PERFORMANCE REPORT\nStudent: Example Student\nProgramme: Bachelor of Engineering\nMathematics: 86\nComputer Science: 92\nEngineering Design: 88\nTotal Marks: 266\nResult: PASS"
+    },
+    {
+        "id": "CLS-019",
+        "name": "Isolated numerical fragment",
+        "expected_type": "unknown",
+        "difficulty": "easy",
+        "text": "Ref: A-781\n4500.00\n810.00\n5310.00"
+    },
+    {
+        "id": "CLS-020",
+        "name": "Incomplete business document",
+        "expected_type": "unknown",
+        "difficulty": "medium",
+        "text": "MAPLE ENTERPRISES\nDocument No: ME-219\nDate: 03 December 2026\nAmount: 7800.00\nPage 1"
+    },
+    {
+        "id": "CLS-021",
+        "name": "Severely corrupted document text",
+        "expected_type": "unknown",
+        "difficulty": "medium",
+        "text": "## -- DOC 78\nN?mber: X1?\nAmo_nt: 4?0\nT_tal: ?\n--- unreadable ---"
+    },
+    {
+        "id": "CLS-022",
+        "name": "Conflicting document headings",
+        "expected_type": "unknown",
+        "difficulty": "hard",
+        "text": "DOCUMENT REFERENCE: Z-382\nINVOICE / RECEIPT / QUOTATION\nAmount: 9000.00\nPayment Status: Unspecified\nDocument purpose not selected."
+    },
+    {
+        "id": "CLS-023",
+        "name": "Financial summary without context",
+        "expected_type": "unknown",
+        "difficulty": "medium",
+        "text": "Previous Amount: 8500.00\nAdjustment: 500.00\nCurrent Amount: 9000.00\nReference Number: 4291"
+    },
+    {
+        "id": "CLS-024",
+        "name": "Partial unidentified document",
+        "expected_type": "unknown",
+        "difficulty": "hard",
+        "text": "Date: 28 November 2026\nReference: P-829\nDescription: Professional services\nAmount: 12000.00\nRemaining document unavailable."
+    }
+]
