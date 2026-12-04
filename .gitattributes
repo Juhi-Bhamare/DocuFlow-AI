@@ -1,0 +1,54 @@
+# ==========================================
+# DOCUFLOW AI - GIT FILE ATTRIBUTES
+# ==========================================
+
+# Automatically detect text files
+* text=auto
+
+# Source code
+*.py text eol=lf
+*.js text eol=lf
+*.jsx text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+
+# Configuration and documentation
+*.txt text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.toml text eol=lf
+*.sql text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+
+# Binary documents
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
+
+# Binary images
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.tiff binary
+*.tif binary
+
+# Archives
+*.zip binary
+*.gz binary
+*.7z binary
+
+# AI model files
+*.gguf binary
+*.onnx binary
+*.safetensors binary
+*.pt binary
+*.pth binary
