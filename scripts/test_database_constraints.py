@@ -26,8 +26,11 @@ from backend.app.services.database_connection import (
 
 
 # ==========================================
-# 1. DATABASE TABLE REFERENCES
+# 1. DATABASE CONFIGURATION
 # ==========================================
+
+EXPECTED_REVISION = "995d31be0ad1"
+EXPECTED_CHECKS = 24
 
 USERS = User.__table__
 DOCUMENTS = Document.__table__
@@ -48,8 +51,6 @@ class DatabaseConstraintTests:
     def __init__(self):
 
         self.checks = {}
-
-        # Unique synthetic identifiers for every test run.
 
         self.user_id = uuid4()
         self.invoice_id = uuid4()
@@ -75,6 +76,7 @@ class DatabaseConstraintTests:
         )
 
         if not passed:
+
             raise AssertionError(name)
 
     # ======================================
@@ -95,6 +97,7 @@ class DatabaseConstraintTests:
             "docuflow_app",
             "docuflow"
         ):
+
             raise RuntimeError(
                 "Unexpected database identity."
             )
@@ -104,7 +107,8 @@ class DatabaseConstraintTests:
             FROM docuflow.alembic_version
         """)).scalar_one()
 
-        if revision != "3a63078b09d2":
+        if revision != EXPECTED_REVISION:
+
             raise RuntimeError(
                 "Unexpected migration revision."
             )
@@ -118,16 +122,12 @@ class DatabaseConstraintTests:
 
     def insert_test_records(self, connection):
 
-        # Create a synthetic account.
-
         connection.execute(
             USERS.insert().values(
                 id=self.user_id,
                 email=self.email
             )
         )
-
-        # Create an invoice document.
 
         connection.execute(
             DOCUMENTS.insert().values(
@@ -145,8 +145,6 @@ class DatabaseConstraintTests:
             )
         )
 
-        # Create a receipt document.
-
         connection.execute(
             DOCUMENTS.insert().values(
                 id=self.receipt_id,
@@ -160,9 +158,6 @@ class DatabaseConstraintTests:
             )
         )
 
-        # Create a duplicate candidate.
-        # Allow PostgreSQL to apply its default values.
-
         connection.execute(
             DOCUMENTS.insert().values(
                 id=self.candidate_id,
@@ -172,8 +167,6 @@ class DatabaseConstraintTests:
                 file_size_bytes=2048
             )
         )
-
-        # Store fingerprints.
 
         connection.execute(
             FINGERPRINTS.insert().values(
@@ -191,8 +184,6 @@ class DatabaseConstraintTests:
             )
         )
 
-        # Store exact financial values.
-
         connection.execute(
             INVOICES.insert().values(
                 document_id=self.invoice_id,
@@ -206,8 +197,6 @@ class DatabaseConstraintTests:
             )
         )
 
-        # Store a receipt with missing tax information.
-
         connection.execute(
             RECEIPTS.insert().values(
                 document_id=self.receipt_id,
@@ -219,8 +208,6 @@ class DatabaseConstraintTests:
                 payment_method="UPI"
             )
         )
-
-        # Store processing metadata.
 
         connection.execute(
             HISTORY.insert().values(
@@ -236,16 +223,14 @@ class DatabaseConstraintTests:
             )
         )
 
-        # Store a pending review.
-
         connection.execute(
             REVIEWS.insert().values(
                 document_id=self.candidate_id,
-                review_reasons=["Exact file duplicate detected."]
+                review_reasons=[
+                    "Exact file duplicate detected."
+                ]
             )
         )
-
-        # Store the duplicate relationship.
 
         connection.execute(
             MATCHES.insert().values(
@@ -352,7 +337,7 @@ class DatabaseConstraintTests:
         )
 
     # ======================================
-    # 6. EXPECTED CONSTRAINT VIOLATION
+    # 6. EXPECTED CONSTRAINT VIOLATIONS
     # ======================================
 
     def expect_rejection(
@@ -366,15 +351,9 @@ class DatabaseConstraintTests:
 
         try:
 
-            # SAVEPOINT protects the outer transaction.
-            # An invalid statement rolls back only this test.
-
             with connection.begin_nested():
 
                 connection.execute(statement)
-
-                # Reaching here means PostgreSQL accepted
-                # an operation that should have failed.
 
                 raise AssertionError(
                     f"Invalid operation accepted: {name}"
@@ -711,7 +690,10 @@ class DatabaseConstraintTests:
 
             remaining_rows += count
 
-        print("Remaining synthetic records:", remaining_rows)
+        print(
+            "Remaining synthetic records:",
+            remaining_rows
+        )
 
         self.check(
             "Complete test transaction rollback",
@@ -741,7 +723,6 @@ def main():
 
         with database.engine.connect() as connection:
 
-            # Outer transaction contains all test records.
             transaction = connection.begin()
 
             try:
@@ -760,12 +741,9 @@ def main():
 
             finally:
 
-                # Never commit synthetic records.
                 transaction.rollback()
 
                 print("\nOuter Test Transaction: ROLLED BACK")
-
-        # Independently verify that test records are gone.
 
         print("\n--- CLEANUP VERIFICATION ---")
 
@@ -790,7 +768,27 @@ def main():
         )
 
         if sqlstate:
+
             print("SQLSTATE:", sqlstate)
+
+        raise SystemExit(1) from None
+
+    except RuntimeError as exc:
+
+        # Display only explicitly known safe error messages.
+
+        safe_messages = {
+            "Unexpected database identity.",
+            "Unexpected migration revision."
+        }
+
+        if str(exc) in safe_messages:
+
+            print("\nDatabase Safety Check Failed:", str(exc))
+
+        else:
+
+            print("\nUnexpected Error Type: RuntimeError")
 
         raise SystemExit(1) from None
 
@@ -816,20 +814,33 @@ def main():
     print("FINAL DATABASE CONSTRAINT TEST SUMMARY")
     print("=" * 65)
 
-    print(f"Checks Passed: {passed_count}/24")
-    print(f"Checks Failed or Incomplete: {24 - passed_count}")
+    print(
+        f"Checks Passed: "
+        f"{passed_count}/{EXPECTED_CHECKS}"
+    )
+
+    print(
+        f"Checks Failed or Incomplete: "
+        f"{EXPECTED_CHECKS - passed_count}"
+    )
+
     print(f"Execution Time: {elapsed:.3f} seconds")
 
-    if passed_count != 24:
+    if passed_count != EXPECTED_CHECKS:
 
         print("Database Constraint Verification: FAILED")
 
         raise SystemExit(1)
 
     print("Database Constraint Verification: PASSED")
-    print("ALL 24 LIVE DATABASE CHECKS PASSED")
+
+    print(
+        f"ALL {EXPECTED_CHECKS} LIVE DATABASE CHECKS PASSED"
+    )
+
     print("=" * 65)
 
 
 if __name__ == "__main__":
+
     main()

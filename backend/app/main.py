@@ -26,7 +26,14 @@ from .services.api_logging import APILoggingMiddleware
 
 from .services.upload_limits import UploadSizeLimitMiddleware
 
+from .services.auth_service_container import (
+    AuthenticationServices,
+    build_auth_services
+)
+
 from .document_routes import router as document_router
+
+from .auth_routes import router as auth_router
 
 
 # ==========================================
@@ -46,6 +53,9 @@ Core capabilities:
 - Multi-level duplicate detection
 - PostgreSQL-backed document persistence
 - Human review requirements
+- User account registration
+- Email and mobile OTP verification
+- Secure password-based account creation
 
 The application is currently under development.
 """
@@ -91,6 +101,10 @@ def create_app(
     ] | None = None,
     storage_factory: Callable[
         [], FileStorageService
+    ] | None = None,
+    auth_factory: Callable[
+        [DatabaseConnection],
+        AuthenticationServices
     ] | None = None
 ) -> FastAPI:
 
@@ -102,6 +116,9 @@ def create_app(
 
     if storage_factory is None:
         storage_factory = FileStorageService
+
+    if auth_factory is None:
+        auth_factory = build_auth_services
 
     # ======================================
     # 4. APPLICATION LIFECYCLE
@@ -116,18 +133,54 @@ def create_app(
 
         try:
 
+            # Initialize existing document storage.
+
             storage = storage_factory()
 
             application.state.storage = storage
+
+            # Initialize authentication services
+            # using the existing database manager.
+
+            auth_services = auth_factory(database)
+
+            if not isinstance(
+                auth_services,
+                AuthenticationServices
+            ):
+
+                raise RuntimeError(
+                    "Invalid authentication service container."
+                )
+
+            if auth_services.database is not database:
+
+                raise RuntimeError(
+                    "Authentication database mismatch."
+                )
+
+            application.state.auth_services = (
+                auth_services
+            )
+
+            # Application startup is complete.
+            # All shared services are now available.
 
             yield
 
         finally:
 
+            # Release application-owned references
+            # even if startup or shutdown fails.
+
+            application.state.auth_services = None
+
             try:
+
                 database.dispose()
 
             finally:
+
                 application.state.database = None
                 application.state.storage = None
 
@@ -150,6 +203,7 @@ def create_app(
 
     application.state.database = None
     application.state.storage = None
+    application.state.auth_services = None
 
     # ======================================
     # 6. ERROR HANDLING AND MIDDLEWARE
@@ -271,11 +325,20 @@ def create_app(
         prefix=settings.api_prefix
     )
 
+    # ======================================
+    # 11. REGISTER AUTHENTICATION ROUTES
+    # ======================================
+
+    application.include_router(
+        auth_router,
+        prefix=settings.api_prefix
+    )
+
     return application
 
 
 # ==========================================
-# 11. APPLICATION ENTRY POINT
+# 12. APPLICATION ENTRY POINT
 # ==========================================
 
 app = create_app()

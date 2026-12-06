@@ -6,22 +6,53 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateTable, CreateIndex
 from sqlalchemy.orm import configure_mappers
 
-# Import the shared declarative base.
 from .base import Base, DATABASE_SCHEMA
 
-# Import every application database model.
+
+# ==========================================
+# 1. EXISTING APPLICATION MODELS
+# ==========================================
+
 from .user_model import User
 from .document_model import Document
-from .document_fingerprint_model import DocumentFingerprintRecord
+
+from .document_fingerprint_model import (
+    DocumentFingerprintRecord
+)
+
 from .invoice_model import InvoiceRecord
 from .receipt_model import ReceiptRecord
-from .processing_history_model import ProcessingHistoryRecord
+
+from .processing_history_model import (
+    ProcessingHistoryRecord
+)
+
 from .document_review_model import DocumentReviewRecord
 from .duplicate_match_model import DuplicateMatchRecord
 
 
 # ==========================================
-# 1. CENTRAL MODEL REGISTRY
+# 2. AUTHENTICATION MODELS
+# ==========================================
+
+from .auth_session_model import AuthSession
+from .auth_refresh_token_model import AuthRefreshToken
+
+from .pending_registration_model import (
+    PendingRegistration
+)
+
+from .otp_challenge_model import OTPChallenge
+
+from .password_reset_model import (
+    PasswordResetCredential
+)
+
+from .auth_rate_limit_model import AuthRateLimit
+
+
+# ==========================================
+# 3. CENTRAL MODEL REGISTRY
 # ==========================================
 
 ALL_MODELS = (
@@ -32,50 +63,97 @@ ALL_MODELS = (
     ReceiptRecord,
     ProcessingHistoryRecord,
     DocumentReviewRecord,
-    DuplicateMatchRecord
+    DuplicateMatchRecord,
+    AuthSession,
+    AuthRefreshToken,
+    PendingRegistration,
+    OTPChallenge,
+    PasswordResetCredential,
+    AuthRateLimit
 )
 
-# Alembic will use this metadata during migration.
+# Alembic uses this metadata for migrations.
+
 target_metadata = Base.metadata
 
 
 # ==========================================
-# 2. COMBINED MODEL TESTS
+# 4. EXPECTED DATABASE STRUCTURE
+# ==========================================
+
+EXPECTED_TABLE_COUNT = 14
+EXPECTED_COLUMN_COUNT = 126
+EXPECTED_CONSTRAINT_COUNT = 129
+EXPECTED_FOREIGN_KEY_COUNT = 15
+EXPECTED_INDEX_COUNT = 27
+
+EXPECTED_TABLES = {
+    "docuflow.users",
+    "docuflow.documents",
+    "docuflow.document_fingerprints",
+    "docuflow.invoices",
+    "docuflow.receipts",
+    "docuflow.processing_history",
+    "docuflow.document_reviews",
+    "docuflow.duplicate_matches",
+    "docuflow.auth_sessions",
+    "docuflow.auth_refresh_tokens",
+    "docuflow.pending_registrations",
+    "docuflow.otp_challenges",
+    "docuflow.password_reset_credentials",
+    "docuflow.auth_rate_limits"
+}
+
+EXPECTED_PARTIAL_UNIQUE_INDEXES = {
+    "uq_auth_refresh_tokens_unconsumed_session",
+    "uq_otp_challenges_open_registration",
+    "uq_otp_challenges_open_recovery",
+    "uq_password_reset_credentials_open_user"
+}
+
+
+# ==========================================
+# 5. COMBINED MODEL TESTS
 # ==========================================
 
 class ModelRegistryTests(unittest.TestCase):
 
     def setUp(self):
+
         self.metadata = target_metadata
 
     def test_model_count(self):
-        self.assertEqual(len(ALL_MODELS), 8)
+
+        self.assertEqual(
+            len(ALL_MODELS),
+            EXPECTED_TABLE_COUNT
+        )
+
+        self.assertEqual(
+            len(set(ALL_MODELS)),
+            EXPECTED_TABLE_COUNT
+        )
 
     def test_table_count(self):
-        self.assertEqual(len(self.metadata.tables), 8)
+
+        self.assertEqual(
+            len(self.metadata.tables),
+            EXPECTED_TABLE_COUNT
+        )
 
     def test_expected_tables(self):
 
-        expected = {
-            "docuflow.users",
-            "docuflow.documents",
-            "docuflow.document_fingerprints",
-            "docuflow.invoices",
-            "docuflow.receipts",
-            "docuflow.processing_history",
-            "docuflow.document_reviews",
-            "docuflow.duplicate_matches"
-        }
-
         self.assertEqual(
             set(self.metadata.tables),
-            expected
+            EXPECTED_TABLES
         )
 
     def test_shared_metadata(self):
 
         for model in ALL_MODELS:
+
             with self.subTest(model=model.__name__):
+
                 self.assertIs(
                     model.__table__.metadata,
                     self.metadata
@@ -84,7 +162,9 @@ class ModelRegistryTests(unittest.TestCase):
     def test_schema_consistency(self):
 
         for table in self.metadata.tables.values():
+
             with self.subTest(table=table.name):
+
                 self.assertEqual(
                     table.schema,
                     DATABASE_SCHEMA
@@ -93,7 +173,9 @@ class ModelRegistryTests(unittest.TestCase):
     def test_all_tables_have_primary_keys(self):
 
         for table in self.metadata.tables.values():
+
             with self.subTest(table=table.name):
+
                 self.assertGreater(
                     len(table.primary_key.columns),
                     0
@@ -109,7 +191,9 @@ class ModelRegistryTests(unittest.TestCase):
                     reference=foreign_key.target_fullname
                 ):
 
-                    referenced_table = foreign_key.column.table
+                    referenced_table = (
+                        foreign_key.column.table
+                    )
 
                     self.assertIn(
                         referenced_table.key,
@@ -123,7 +207,10 @@ class ModelRegistryTests(unittest.TestCase):
             for table in self.metadata.tables.values()
         )
 
-        self.assertEqual(total, 9)
+        self.assertEqual(
+            total,
+            EXPECTED_FOREIGN_KEY_COUNT
+        )
 
     def test_dependency_order(self):
 
@@ -175,7 +262,6 @@ class ModelRegistryTests(unittest.TestCase):
 
     def test_mapper_configuration(self):
 
-        # Validate SQLAlchemy ORM mappings.
         configure_mappers()
 
         for model in ALL_MODELS:
@@ -220,12 +306,61 @@ class ModelRegistryTests(unittest.TestCase):
                         )
                     )
 
-                    self.assertIn("CREATE INDEX", ddl)
+                    expected_prefix = (
+                        "CREATE UNIQUE INDEX"
+                        if index.unique
+                        else "CREATE INDEX"
+                    )
+
+                    self.assertIn(
+                        expected_prefix,
+                        ddl
+                    )
 
                     self.assertIn(
                         table.fullname,
                         ddl
                     )
+
+    def test_partial_unique_indexes(self):
+
+        partial_indexes = {
+            index.name: index
+
+            for table in self.metadata.tables.values()
+            for index in table.indexes
+
+            if (
+                index.unique
+                and index.dialect_options[
+                    "postgresql"
+                ]["where"] is not None
+            )
+        }
+
+        self.assertEqual(
+            set(partial_indexes),
+            EXPECTED_PARTIAL_UNIQUE_INDEXES
+        )
+
+        dialect = postgresql.dialect()
+
+        for name, index in partial_indexes.items():
+
+            with self.subTest(index=name):
+
+                ddl = str(
+                    CreateIndex(index).compile(
+                        dialect=dialect
+                    )
+                )
+
+                self.assertIn(
+                    "CREATE UNIQUE INDEX",
+                    ddl
+                )
+
+                self.assertIn("WHERE", ddl)
 
     def test_no_unexpected_database_tables(self):
 
@@ -240,9 +375,88 @@ class ModelRegistryTests(unittest.TestCase):
                 "example_documents"
             )
 
+    def test_database_structure_counts(self):
+
+        tables = self.metadata.tables.values()
+
+        total_columns = sum(
+            len(table.columns)
+            for table in tables
+        )
+
+        total_constraints = sum(
+            len(table.constraints)
+            for table in tables
+        )
+
+        total_indexes = sum(
+            len(table.indexes)
+            for table in tables
+        )
+
+        self.assertEqual(
+            total_columns,
+            EXPECTED_COLUMN_COUNT
+        )
+
+        self.assertEqual(
+            total_constraints,
+            EXPECTED_CONSTRAINT_COUNT
+        )
+
+        self.assertEqual(
+            total_indexes,
+            EXPECTED_INDEX_COUNT
+        )
+
+    def test_rate_limit_model_registration(self):
+
+        self.assertIn(
+            AuthRateLimit,
+            ALL_MODELS
+        )
+
+        table = self.metadata.tables[
+            "docuflow.auth_rate_limits"
+        ]
+
+        self.assertIs(
+            table,
+            AuthRateLimit.__table__
+        )
+
+        self.assertEqual(
+            tuple(table.primary_key.columns.keys()),
+            (
+                "scope",
+                "subject_hash",
+                "window_start"
+            )
+        )
+
+        self.assertEqual(
+            len(table.columns),
+            5
+        )
+
+        self.assertEqual(
+            len(table.constraints),
+            6
+        )
+
+        self.assertEqual(
+            len(table.foreign_keys),
+            0
+        )
+
+        self.assertEqual(
+            {index.name for index in table.indexes},
+            {"ix_auth_rate_limits_expires_at"}
+        )
+
 
 # ==========================================
-# 3. DATABASE STRUCTURE SUMMARY
+# 6. DATABASE STRUCTURE SUMMARY
 # ==========================================
 
 def print_database_summary():
@@ -263,7 +477,11 @@ def print_database_summary():
 
         columns = len(table.columns)
         constraints = len(table.constraints)
-        foreign_keys = len(table.foreign_key_constraints)
+
+        foreign_keys = len(
+            table.foreign_key_constraints
+        )
+
         indexes = len(table.indexes)
 
         total_columns += columns
@@ -272,6 +490,7 @@ def print_database_summary():
         total_indexes += indexes
 
         print(f"\n{number}. {table.fullname}")
+
         print(f"   Columns: {columns}")
         print(f"   Constraints: {constraints}")
         print(f"   Foreign Keys: {foreign_keys}")
@@ -282,28 +501,40 @@ def print_database_summary():
     print("=" * 65)
 
     print("Database Schema:", DATABASE_SCHEMA)
+
     print("Registered Models:", len(ALL_MODELS))
-    print("Registered Tables:", len(target_metadata.tables))
+
+    print(
+        "Registered Tables:",
+        len(target_metadata.tables)
+    )
+
     print("Total Columns:", total_columns)
     print("Total Constraints:", total_constraints)
     print("Total Foreign Keys:", total_foreign_keys)
     print("Total Explicit Indexes:", total_indexes)
 
-    print("\nCombined Model Verification: PASSED")
-    print("Database Tables Created: NO")
+    print(
+        "Partial Unique Indexes:",
+        len(EXPECTED_PARTIAL_UNIQUE_INDEXES)
+    )
+
+    print("Rate Limit Model Registered: YES")
+
+    print("Model Registry Verification: PASSED")
+
     print("Metadata Ready for Migration Configuration: YES")
+
+    print("Database Modifications: NONE")
+
     print("=" * 65)
 
 
 # ==========================================
-# 4. RUN VERIFICATION
+# 7. RUN AUTOMATED TESTS
 # ==========================================
 
 if __name__ == "__main__":
-
-    print("=" * 65)
-    print("DOCUFLOW AI - MODEL REGISTRY TEST")
-    print("=" * 65, flush=True)
 
     test_run = unittest.main(
         verbosity=2,
@@ -311,6 +542,7 @@ if __name__ == "__main__":
     )
 
     if not test_run.result.wasSuccessful():
+
         raise SystemExit(1)
 
     print_database_summary()
