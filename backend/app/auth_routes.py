@@ -1,6 +1,12 @@
 # DOCUFLOW AI - AUTHENTICATION API ROUTES
 
-from fastapi import APIRouter, Request, Response, status
+from fastapi import (
+    APIRouter,
+    HTTPException,
+    Request,
+    Response,
+    status
+)
 
 from .auth_dependencies import (
     AuthServicesDependency,
@@ -20,7 +26,8 @@ from .schemas.auth import (
     RegistrationCompleteRequest,
     AccountCreationResponse,
     LoginRequest,
-    AuthSessionResponse
+    AuthSessionResponse,
+    AuthMessageResponse
 )
 
 from .schemas.user_profile import (
@@ -33,7 +40,9 @@ from .services.access_token_service import (
 
 from .services.auth_browser_security import (
     validate_browser_request,
-    set_refresh_cookie
+    set_refresh_cookie,
+    read_refresh_cookie,
+    clear_refresh_cookie
 )
 
 
@@ -203,18 +212,10 @@ def login(
 
     response.headers["Cache-Control"] = "no-store"
 
-    # Validate browser origin and transport before
-    # performing expensive password verification
-    # or creating an authentication session.
-
     validate_browser_request(
         request,
         require_origin=True
     )
-
-    # Delegate credential validation, rate limiting,
-    # account eligibility checks and transactional
-    # session creation to the existing service.
 
     result = services.sessions.login(
         email=payload.email,
@@ -222,11 +223,6 @@ def login(
         client_ip=client_ip,
         remember_me=payload.remember_me
     )
-
-    # Construct and validate the public response.
-    #
-    # Refresh tokens and password hashes must never
-    # appear in this JSON response.
 
     session_response = AuthSessionResponse(
         user_id=result.user_id,
@@ -237,9 +233,6 @@ def login(
         session_expires_at=result.session_expires_at,
         remember_me=result.remember_me
     )
-
-    # Issue the refresh credential only through
-    # a protected HttpOnly browser cookie.
 
     set_refresh_cookie(
         request,
@@ -274,17 +267,7 @@ def get_current_user(
     services: AuthServicesDependency
 ) -> UserProfileResponse:
 
-    # Prevent authenticated profile information
-    # from being stored by browsers or intermediaries.
-
     response.headers["Cache-Control"] = "no-store"
-
-    # The authentication dependency has already
-    # validated the access token and established
-    # the authenticated user and session identity.
-    #
-    # Recheck account and session eligibility
-    # while retrieving permitted profile fields.
 
     try:
 
@@ -296,12 +279,6 @@ def get_current_user(
 
         raise authentication_error() from None
 
-    # Explicitly construct the public response.
-    #
-    # Never serialize the entire database user object.
-    # Password hashes, tokens and internal security
-    # credentials must never appear in this response.
-
     return UserProfileResponse(
         user_id=result.user_id,
         full_name=result.full_name,
@@ -312,4 +289,226 @@ def get_current_user(
         is_active=result.is_active,
         created_at=result.created_at,
         updated_at=result.updated_at
+    )
+
+
+# ==========================================
+# 8. REFRESH AUTHENTICATION SESSION
+# ==========================================
+
+@router.post(
+    "/refresh",
+    response_model=AuthSessionResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Refresh authentication session",
+    description=(
+        "Renew an existing authentication session using "
+        "its protected HttpOnly refresh cookie. Rotates "
+        "both access and refresh credentials without "
+        "extending the original session lifetime. "
+        "Requires a trusted browser origin. "
+        "A valid access token is not required."
+    )
+)
+def refresh_session(
+    request: Request,
+    response: Response,
+    services: AuthServicesDependency
+) -> AuthSessionResponse:
+
+    response.headers["Cache-Control"] = "no-store"
+
+    # Validate transport and browser origin before
+    # reading or processing refresh credentials.
+
+    validate_browser_request(
+        request,
+        require_origin=True
+    )
+
+    # Accept the refresh credential exclusively
+    # through the protected browser cookie.
+
+    refresh_token = read_refresh_cookie(
+        request
+    )
+
+    # Rotate credentials using the existing
+    # transactional authentication service.
+    #
+    # Known authentication exceptions propagate
+    # to the centralized API error handler.
+
+    result = services.refresh_tokens.rotate(
+        refresh_token
+    )
+
+    # Never include refresh credentials in JSON.
+
+    session_response = AuthSessionResponse(
+        user_id=result.user_id,
+        session_id=result.session_id,
+        access_token=result.access_token,
+        token_type="bearer",
+        access_expires_at=result.access_expires_at,
+        session_expires_at=result.session_expires_at,
+        remember_me=result.remember_me
+    )
+
+    # Preserve Remember Me and the original
+    # absolute session expiration.
+
+    set_refresh_cookie(
+        request,
+        response,
+        refresh_token=result.refresh_token,
+        session_expires_at=result.session_expires_at,
+        remember_me=result.remember_me
+    )
+
+    return session_response
+
+
+# ==========================================
+# 9. LOGOUT FROM CURRENT SESSION
+# ==========================================
+
+@router.post(
+    "/logout",
+    response_model=AuthMessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Log out from current session",
+    description=(
+        "Revoke the session associated with the protected "
+        "refresh cookie and remove that cookie from the "
+        "browser. Requires a trusted browser origin. "
+        "A valid access token is not required. Repeated "
+        "logout requests are safe."
+    )
+)
+def logout_current_session(
+    request: Request,
+    response: Response,
+    services: AuthServicesDependency
+) -> AuthMessageResponse:
+
+    response.headers["Cache-Control"] = "no-store"
+
+    # Prevent cross-origin requests from
+    # triggering unwanted logout operations.
+
+    validate_browser_request(
+        request,
+        require_origin=True
+    )
+
+    refresh_token = None
+
+    try:
+
+        refresh_token = read_refresh_cookie(
+            request
+        )
+
+    except HTTPException as exception:
+
+        # Missing, malformed or ambiguous
+        # refresh cookies do not prevent
+        # local browser credential removal.
+        #
+        # Preserve all other security and
+        # service availability failures.
+
+        if exception.status_code != 401:
+
+            raise
+
+    # Revoke the associated session when a
+    # structurally valid credential is available.
+    #
+    # An expired, unknown or previously revoked
+    # session does not require additional changes.
+    #
+    # Database failures must propagate rather
+    # than incorrectly reporting successful
+    # server-side revocation.
+
+    if refresh_token is not None:
+
+        services.session_revocation.logout_current(
+            refresh_token
+        )
+
+    # Remove the browser cookie only after the
+    # revocation operation has returned.
+
+    clear_refresh_cookie(
+        request,
+        response
+    )
+
+    # Return a generic response regardless of
+    # whether an active session was discovered.
+
+    return AuthMessageResponse(
+        message="Logged out successfully."
+    )
+
+
+# ==========================================
+# 10. LOGOUT FROM ALL USER SESSIONS
+# ==========================================
+
+@router.post(
+    "/logout-all",
+    response_model=AuthMessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Log out from all devices",
+    description=(
+        "Revoke all active authentication sessions "
+        "belonging to the authenticated account and "
+        "remove the current browser's refresh cookie. "
+        "Requires a valid bearer access token and a "
+        "trusted browser origin."
+    )
+)
+def logout_all_sessions(
+    request: Request,
+    response: Response,
+    access_token: BearerToken,
+    services: AuthServicesDependency
+) -> AuthMessageResponse:
+
+    response.headers["Cache-Control"] = "no-store"
+
+    validate_browser_request(
+        request,
+        require_origin=True
+    )
+
+    # The service validates the access token,
+    # account eligibility, session expiration
+    # and session ownership inside its database
+    # transaction.
+    #
+    # Never accept user IDs or session IDs from
+    # the request body to determine ownership.
+
+    services.session_revocation.logout_all(
+        access_token
+    )
+
+    # Clear the current browser's refresh cookie
+    # only after successful database revocation.
+
+    clear_refresh_cookie(
+        request,
+        response
+    )
+
+    # Do not expose internal session identifiers
+    # or the number of sessions revoked.
+
+    return AuthMessageResponse(
+        message="Logged out from all devices successfully."
     )
