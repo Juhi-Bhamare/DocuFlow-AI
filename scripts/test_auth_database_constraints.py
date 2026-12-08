@@ -6,7 +6,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from sqlalchemy import insert, update, select
+from sqlalchemy import insert, update, select, text
 from sqlalchemy.exc import IntegrityError
 
 from backend.app.services.database_connection import (
@@ -43,6 +43,15 @@ class AuthDatabaseConstraintTests(unittest.TestCase):
         self.transaction = self.connection.begin()
 
         self.addCleanup(self.transaction.rollback)
+
+        database, username = self.connection.execute(
+            text("SELECT current_database(), current_user")
+        ).one()
+        if (database, username) != ("docuflow_ai", "docuflow_app"):
+            raise RuntimeError("Unexpected database test target.")
+
+        self.connection.execute(text("SET LOCAL lock_timeout = '5s'"))
+        self.connection.execute(text("SET LOCAL statement_timeout = '30s'"))
 
         self.now = datetime.now(timezone.utc)
 
@@ -490,7 +499,7 @@ class AuthDatabaseConstraintTests(unittest.TestCase):
                 )
             ),
             "23505",
-            "uq_otp_challenges_open_recovery"
+            "uq_otp_challenges_open_user_purpose"
         )
 
     # ======================================
@@ -681,8 +690,214 @@ class AuthDatabaseConstraintTests(unittest.TestCase):
         )
 
 
+    # ======================================
+    # 9. CONTACT CHANGE OTP CONSTRAINT TESTS
+    # ======================================
+
+    def contact_values(self, user_id, purpose, **overrides):
+        if purpose == "phone_change":
+            channel, destination = "sms", "+12025550102"
+        elif purpose in ("email_change", "password_reset"):
+            channel, destination = "email", "replacement@example.com"
+        else:
+            raise ValueError("Unsupported test purpose")
+
+        values = self.otp_values(
+            user_id=user_id, purpose=purpose,
+            channel=channel, destination=destination
+        )
+        values.update(overrides)
+        return values
+
+    def test_email_change_allowed(self):
+        user_id = self.create_user()
+        challenge_id = self.create_record(
+            OTPChallenge, self.contact_values(user_id, "email_change")
+        )
+        row = self.connection.execute(
+            select(OTPChallenge.__table__).where(
+                OTPChallenge.__table__.c.id == challenge_id
+            )
+        ).mappings().one()
+        self.assertEqual(row["purpose"], "email_change")
+        self.assertEqual(row["user_id"], user_id)
+        self.assertEqual(row["channel"], "email")
+        self.assertEqual(row["destination"], "replacement@example.com")
+        self.assertIsNone(row["pending_registration_id"])
+
+    def test_phone_change_allowed(self):
+        user_id = self.create_user()
+        challenge_id = self.create_record(
+            OTPChallenge, self.contact_values(user_id, "phone_change")
+        )
+        row = self.connection.execute(
+            select(OTPChallenge.__table__).where(
+                OTPChallenge.__table__.c.id == challenge_id
+            )
+        ).mappings().one()
+        self.assertEqual(row["purpose"], "phone_change")
+        self.assertEqual(row["user_id"], user_id)
+        self.assertEqual(row["channel"], "sms")
+        self.assertEqual(row["destination"], "+12025550102")
+        self.assertIsNone(row["pending_registration_id"])
+
+    def test_contact_change_wrong_channel_rejected(self):
+        user_id = self.create_user()
+        for purpose, channel, destination in (
+            ("email_change", "sms", "+12025550102"),
+            ("phone_change", "email", "replacement@example.com"),
+        ):
+            with self.subTest(purpose=purpose):
+                self.expect_rejection(
+                    insert(OTPChallenge.__table__).values(
+                        **self.contact_values(user_id, purpose,
+                                              channel=channel,
+                                              destination=destination)
+                    ),
+                    "23514", "ck_otp_challenges_valid_challenge_owner"
+                )
+
+    def test_contact_change_missing_owner_rejected(self):
+        for purpose in ("email_change", "phone_change"):
+            with self.subTest(purpose=purpose):
+                self.expect_rejection(
+                    insert(OTPChallenge.__table__).values(
+                        **self.contact_values(None, purpose)
+                    ),
+                    "23514", "ck_otp_challenges_valid_challenge_owner"
+                )
+
+    def test_contact_change_registration_owner_rejected(self):
+        registration_id = self.create_registration()
+        user_id = self.create_user()
+        for purpose in ("email_change", "phone_change"):
+            for owner in (None, user_id):
+                with self.subTest(purpose=purpose, both=owner is not None):
+                    self.expect_rejection(
+                        insert(OTPChallenge.__table__).values(
+                            **self.contact_values(owner, purpose,
+                                pending_registration_id=registration_id)
+                        ),
+                        "23514", "ck_otp_challenges_valid_challenge_owner"
+                    )
+
+    def test_contact_change_nonexistent_user_rejected(self):
+        for purpose in ("email_change", "phone_change"):
+            with self.subTest(purpose=purpose):
+                self.expect_rejection(
+                    insert(OTPChallenge.__table__).values(
+                        **self.contact_values(uuid4(), purpose)
+                    ),
+                    "23503", "fk_otp_challenges_user_id_users"
+                )
+
+    def test_duplicate_open_contact_change_rejected(self):
+        user_id = self.create_user()
+        for purpose, alternate in (
+            ("email_change", "alternate@example.com"),
+            ("phone_change", "+12025550103"),
+        ):
+            with self.subTest(purpose=purpose):
+                self.create_record(OTPChallenge,
+                    self.contact_values(user_id, purpose))
+                self.expect_rejection(
+                    insert(OTPChallenge.__table__).values(
+                        **self.contact_values(user_id, purpose,
+                                              destination=alternate)
+                    ),
+                    "23505", "uq_otp_challenges_open_user_purpose"
+                )
+
+    def test_open_user_challenges_independent_by_purpose(self):
+        user_id = self.create_user()
+        purposes = ("password_reset", "email_change", "phone_change")
+        ids = {self.create_record(OTPChallenge,
+                    self.contact_values(user_id, purpose))
+               for purpose in purposes}
+        rows = self.connection.execute(
+            select(OTPChallenge.__table__).where(
+                OTPChallenge.__table__.c.user_id == user_id,
+                OTPChallenge.__table__.c.consumed_at.is_(None),
+                OTPChallenge.__table__.c.invalidated_at.is_(None)
+            )
+        ).mappings().all()
+        self.assertEqual(len(rows), 3)
+        self.assertEqual({row["id"] for row in rows}, ids)
+        self.assertEqual({row["purpose"] for row in rows}, set(purposes))
+
+    def test_open_contact_challenges_independent_by_user(self):
+        first, second = self.create_user(), self.create_user()
+        for purpose in ("email_change", "phone_change"):
+            with self.subTest(purpose=purpose):
+                a = self.create_record(OTPChallenge,
+                    self.contact_values(first, purpose))
+                b = self.create_record(OTPChallenge,
+                    self.contact_values(second, purpose))
+                self.assertNotEqual(a, b)
+
+    def test_contact_replacement_after_terminal_state(self):
+        for purpose in ("email_change", "phone_change"):
+            for terminal in ("consumed_at", "invalidated_at"):
+                with self.subTest(purpose=purpose, terminal=terminal):
+                    user_id = self.create_user()
+                    old = self.create_record(OTPChallenge,
+                        self.contact_values(user_id, purpose))
+                    self.connection.execute(
+                        update(OTPChallenge.__table__).where(
+                            OTPChallenge.__table__.c.id == old
+                        ).values(**{terminal: self.now + timedelta(seconds=1)})
+                    )
+                    replacement = self.create_record(OTPChallenge,
+                        self.contact_values(user_id, purpose,
+                            created_at=self.now + timedelta(seconds=2)))
+                    self.assertNotEqual(old, replacement)
+                    rows = self.connection.execute(
+                        select(OTPChallenge.__table__).where(
+                            OTPChallenge.__table__.c.user_id == user_id
+                        )
+                    ).mappings().all()
+                    self.assertEqual(len(rows), 2)
+                    by_id = {row["id"]: row for row in rows}
+                    self.assertIsNotNone(by_id[old][terminal])
+                    self.assertIsNone(by_id[replacement]["consumed_at"])
+                    self.assertIsNone(by_id[replacement]["invalidated_at"])
+
+    def test_expired_or_exhausted_contact_still_blocks_replacement(self):
+        for purpose in ("email_change", "phone_change"):
+            for overrides in (
+                {"created_at": self.now - timedelta(minutes=6),
+                 "expires_at": self.now - timedelta(minutes=1)},
+                {"failed_attempts": 5},
+            ):
+                with self.subTest(purpose=purpose, overrides=overrides):
+                    user_id = self.create_user()
+                    self.create_record(OTPChallenge,
+                        self.contact_values(user_id, purpose, **overrides))
+                    self.expect_rejection(
+                        insert(OTPChallenge.__table__).values(
+                            **self.contact_values(user_id, purpose)
+                        ),
+                        "23505", "uq_otp_challenges_open_user_purpose"
+                    )
+
+    def test_contact_invalid_destination_rejected(self):
+        user_id = self.create_user()
+        for purpose, destination in (
+            ("email_change", "UPPER@example.com"),
+            ("phone_change", "12345"),
+        ):
+            with self.subTest(purpose=purpose):
+                self.expect_rejection(
+                    insert(OTPChallenge.__table__).values(
+                        **self.contact_values(user_id, purpose,
+                                              destination=destination)
+                    ),
+                    "23514", "ck_otp_challenges_valid_destination"
+                )
+
+
 # ==========================================
-# 9. RUN LIVE DATABASE TESTS
+# 10. RUN LIVE DATABASE TESTS
 # ==========================================
 
 if __name__ == "__main__":

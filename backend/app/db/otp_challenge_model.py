@@ -42,13 +42,13 @@ class OTPChallenge(Base):
         # Support only known verification purposes.
 
         CheckConstraint(
-            "purpose IN ('registration', 'password_reset')",
+            "purpose IN ('registration', 'password_reset', 'email_change', 'phone_change')",
             name="valid_purpose"
         ),
 
         # Registration challenges belong to pending registrations.
-        # Password reset challenges belong to existing users.
-        # Password recovery currently supports email only.
+        # Recovery and contact changes belong to existing users.
+        # Each user-owned purpose has a dedicated channel.
 
         CheckConstraint(
             "("
@@ -56,10 +56,15 @@ class OTPChallenge(Base):
             "AND pending_registration_id IS NOT NULL "
             "AND user_id IS NULL"
             ") OR ("
-            "purpose = 'password_reset' "
+            "purpose IN ('password_reset', 'email_change') "
             "AND pending_registration_id IS NULL "
             "AND user_id IS NOT NULL "
             "AND channel = 'email'"
+            ") OR ("
+            "purpose = 'phone_change' "
+            "AND pending_registration_id IS NULL "
+            "AND user_id IS NOT NULL "
+            "AND channel = 'sms'"
             ")",
             name="valid_challenge_owner"
         ),
@@ -152,7 +157,7 @@ class OTPChallenge(Base):
             "pending_registration_id"
         ),
 
-        # Password recovery challenge history.
+        # User-owned challenge history.
 
         Index(
             "ix_otp_challenges_user_id",
@@ -190,12 +195,13 @@ class OTPChallenge(Base):
             )
         ),
 
-        # Allow only one unresolved password recovery
-        # OTP challenge per existing account.
+        # Allow one unresolved challenge per existing
+        # account and verification purpose.
 
         Index(
-            "uq_otp_challenges_open_recovery",
+            "uq_otp_challenges_open_user_purpose",
             "user_id",
+            "purpose",
             unique=True,
             postgresql_where=text(
                 "user_id IS NOT NULL "
@@ -497,7 +503,7 @@ if __name__ == "__main__":
             )
 
             self.assertIn(
-                "('registration', 'password_reset')",
+                "('registration', 'password_reset', 'email_change', 'phone_change')",
                 self.constraints[
                     "ck_otp_challenges_valid_purpose"
                 ]
@@ -511,7 +517,9 @@ if __name__ == "__main__":
 
             for condition in (
                 "purpose = 'registration'",
-                "purpose = 'password_reset'",
+                "purpose IN ('password_reset', 'email_change')",
+                "purpose = 'phone_change'",
+                "channel = 'sms'",
                 "pending_registration_id IS NOT NULL",
                 "pending_registration_id IS NULL",
                 "user_id IS NOT NULL",
@@ -706,8 +714,8 @@ if __name__ == "__main__":
                 "uq_otp_challenges_open_registration":
                     ("pending_registration_id", "channel"),
 
-                "uq_otp_challenges_open_recovery":
-                    ("user_id",)
+                "uq_otp_challenges_open_user_purpose":
+                    ("user_id", "purpose")
             }
 
             actual = {
@@ -751,10 +759,10 @@ if __name__ == "__main__":
                 ddl
             )
 
-        def test_single_unresolved_recovery_challenge(self):
+        def test_single_unresolved_user_purpose_challenge(self):
 
             index = self.indexes[
-                "uq_otp_challenges_open_recovery"
+                "uq_otp_challenges_open_user_purpose"
             ]
 
             self.assertTrue(index.unique)
@@ -893,5 +901,92 @@ if __name__ == "__main__":
 
                 self.assertIn(name, ddl)
 
+
+        def test_contact_change_ownership_matrix(self):
+
+            import sqlite3
+
+            expression = self.constraints[
+                "ck_otp_challenges_valid_challenge_owner"
+            ]
+
+            with sqlite3.connect(":memory:") as connection:
+
+                for purpose in (
+                    "registration", "password_reset",
+                    "email_change", "phone_change", "unsupported"
+                ):
+
+                    for channel in ("email", "sms"):
+
+                        for pending in (None, "registration-id"):
+
+                            for user in (None, "user-id"):
+
+                                expected = (
+                                    purpose == "registration"
+                                    and pending is not None
+                                    and user is None
+                                ) or (
+                                    pending is None
+                                    and user is not None
+                                    and (
+                                        (purpose in (
+                                            "password_reset", "email_change"
+                                        ) and channel == "email")
+                                        or (purpose == "phone_change"
+                                            and channel == "sms")
+                                    )
+                                )
+
+                                actual = connection.execute(
+                                    f"SELECT ({expression}) FROM ("
+                                    "SELECT ? AS purpose, ? AS channel, "
+                                    "? AS pending_registration_id, ? AS user_id)",
+                                    (purpose, channel, pending, user)
+                                ).fetchone()[0]
+
+                                with self.subTest(
+                                    purpose=purpose, channel=channel,
+                                    pending=pending, user=user
+                                ):
+                                    self.assertEqual(actual, int(expected))
+
+        def test_user_purpose_index_is_composite(self):
+
+            index = self.indexes[
+                "uq_otp_challenges_open_user_purpose"
+            ]
+            self.assertEqual(
+                tuple(index.columns.keys()), ("user_id", "purpose")
+            )
+            self.assertTrue(index.unique)
+
+        def test_contact_change_challenge_objects(self):
+
+            now = datetime.now(timezone.utc)
+            user_id = uuid4()
+
+            for purpose, channel, destination in (
+                ("email_change", "email", "replacement@example.com"),
+                ("phone_change", "sms", "+918765432109")
+            ):
+                with self.subTest(purpose=purpose):
+                    challenge = OTPChallenge(
+                        user_id=user_id,
+                        purpose=purpose,
+                        channel=channel,
+                        destination=destination,
+                        otp_digest="a" * 64,
+                        failed_attempts=0,
+                        max_attempts=5,
+                        created_at=now,
+                        expires_at=now + timedelta(minutes=5)
+                    )
+                    self.assertEqual(challenge.user_id, user_id)
+                    self.assertIsNone(challenge.pending_registration_id)
+                    self.assertEqual(challenge.purpose, purpose)
+                    self.assertEqual(challenge.channel, channel)
+                    self.assertEqual(challenge.destination, destination)
 
     unittest.main(verbosity=2)

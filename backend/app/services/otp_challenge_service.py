@@ -130,10 +130,10 @@ class OTPChallengeService:
                     "Unsupported verification channel."
                 )
 
-        elif purpose == "password_reset":
+        elif purpose in ("password_reset", "email_change", "phone_change"):
 
             if (
-                channel != "email"
+                channel != ("sms" if purpose == "phone_change" else "email")
                 or owner.is_active is not True
                 or owner.email_verified_at is None
                 or owner.phone_verified_at is None
@@ -142,6 +142,8 @@ class OTPChallengeService:
 
                 raise OTPEligibilityError(
                     "Password recovery is unavailable."
+                    if purpose == "password_reset"
+                    else "Contact verification is unavailable."
                 )
 
         else:
@@ -154,19 +156,25 @@ class OTPChallengeService:
     # 5. ISSUE A NEW OTP CHALLENGE
     # ======================================
 
+    # Contact-change callers must authenticate and revalidate the session
+    # and password under the owner lock; this service only manages OTPs.
     def issue(
         self,
         session: Session,
         *,
         channel: str,
         pending_registration_id: UUID | None = None,
-        user_id: UUID | None = None
+        user_id: UUID | None = None,
+        purpose: str | None = None,
+        replacement_destination: str | None = None
     ) -> IssuedOTP:
 
         repository = OTPChallengeRepository(
             session,
             pending_registration_id=pending_registration_id,
-            user_id=user_id
+            user_id=user_id,
+            purpose=purpose,
+            replacement_destination=replacement_destination
         )
 
         # All cooperating OTP operations lock
@@ -281,13 +289,17 @@ class OTPChallengeService:
         channel: str,
         code: str,
         pending_registration_id: UUID | None = None,
-        user_id: UUID | None = None
+        user_id: UUID | None = None,
+        purpose: str | None = None,
+        replacement_destination: str | None = None
     ) -> OTPVerificationDecision | None:
 
         repository = OTPChallengeRepository(
             session,
             pending_registration_id=pending_registration_id,
-            user_id=user_id
+            user_id=user_id,
+            purpose=purpose,
+            replacement_destination=replacement_destination
         )
 
         owner = repository.lock_owner()
@@ -893,5 +905,120 @@ if __name__ == "__main__":
 
             self.session.rollback.assert_not_called()
 
+
+        def configure_contact_change(self, purpose):
+            self.configure_recovery_owner()
+            self.repository.purpose = purpose
+            self.contact_user_id = uuid4()
+            self.contact_channel = "email" if purpose == "email_change" else "sms"
+            self.replacement = (
+                "replacement@example.com" if purpose == "email_change"
+                else "+918765432109"
+            )
+            self.repository.get_destination.return_value = self.replacement
+
+        def issue_contact(self):
+            return self.service.issue(
+                self.session, channel=self.contact_channel,
+                user_id=self.contact_user_id, purpose=self.repository.purpose,
+                replacement_destination=self.replacement
+            )
+
+        def verify_contact(self, challenge, code):
+            return self.service.verify(
+                self.session, challenge_id=challenge.id,
+                channel=self.contact_channel, code=code,
+                user_id=self.contact_user_id, purpose=self.repository.purpose,
+                replacement_destination=self.replacement
+            )
+
+        def test_contact_email_issue(self):
+            self.configure_contact_change("email_change")
+            issued = self.issue_contact()
+            self.assertEqual(issued.destination, self.replacement)
+            self.assertEqual(issued.purpose, "email_change")
+            self.repository_factory.assert_called_once_with(
+                self.session, pending_registration_id=None,
+                user_id=self.contact_user_id, purpose="email_change",
+                replacement_destination=self.replacement
+            )
+            self.assertEqual(self.owner.email, "customer@example.com")
+            self.assertTrue(self.service._otp.verify_code(
+                issued.code,
+                self.repository.create_challenge.call_args.kwargs["otp_digest"],
+                issued.challenge_id, self.replacement, "email_change", "email"
+            ))
+
+        def test_contact_phone_issue(self):
+            self.configure_contact_change("phone_change")
+            issued = self.issue_contact()
+            self.assertEqual(issued.channel, "sms")
+            self.assertEqual(issued.destination, self.replacement)
+            self.assertEqual(self.owner.phone_number, "+918123456789")
+
+        def test_contact_verification_consumes_without_mutating_owner(self):
+            for purpose in ("email_change", "phone_change"):
+                with self.subTest(purpose=purpose):
+                    self.configure_contact_change(purpose)
+                    before = vars(self.owner).copy()
+                    challenge = self.make_challenge(channel=self.contact_channel)
+                    decision = self.verify_contact(challenge, "012345")
+                    self.assertTrue(decision.verified)
+                    self.assertEqual(challenge.consumed_at, self.now)
+                    self.assertEqual(vars(self.owner), before)
+                    self.assertFalse(self.verify_contact(challenge, "012345").verified)
+
+        def test_contact_wrong_code_increments_attempts(self):
+            self.configure_contact_change("email_change")
+            challenge = self.make_challenge()
+            decision = self.verify_contact(challenge, "999999")
+            self.assertFalse(decision.verified)
+            self.assertEqual(challenge.failed_attempts, 1)
+            self.assertIsNone(challenge.consumed_at)
+            self.session.flush.assert_called_once()
+
+        def test_contact_wrong_destination_rejected(self):
+            self.configure_contact_change("email_change")
+            challenge = self.make_challenge()
+            challenge.destination = "different@example.com"
+            self.assertIsNone(self.verify_contact(challenge, "012345"))
+            self.session.flush.assert_not_called()
+
+        def test_contact_inactive_account_rejected(self):
+            self.configure_contact_change("email_change")
+            self.owner.is_active = False
+            with self.assertRaises(OTPEligibilityError):
+                self.issue_contact()
+            self.repository.create_challenge.assert_not_called()
+
+        def test_contact_unverified_account_rejected(self):
+            self.configure_contact_change("phone_change")
+            self.owner.email_verified_at = None
+            with self.assertRaises(OTPEligibilityError):
+                self.issue_contact()
+            self.repository.create_challenge.assert_not_called()
+
+        def test_contact_channel_restrictions(self):
+            self.configure_contact_change("email_change")
+            for purpose, channel in (("email_change", "sms"), ("phone_change", "email")):
+                with self.subTest(purpose=purpose):
+                    with self.assertRaises(OTPEligibilityError):
+                        self.service._validate_eligibility(self.owner, purpose, channel, self.now)
+
+        def test_contact_resend_cooldown(self):
+            self.configure_contact_change("phone_change")
+            self.repository.get_latest.return_value = SimpleNamespace(
+                created_at=self.now - timedelta(seconds=20)
+            )
+            with self.assertRaises(OTPResendCooldownError):
+                self.issue_contact()
+            self.repository.invalidate_open.assert_not_called()
+
+        def test_contact_expiration(self):
+            self.configure_contact_change("email_change")
+            challenge = self.make_challenge()
+            challenge.expires_at = self.now
+            self.assertFalse(self.verify_contact(challenge, "012345").verified)
+            self.assertIsNone(challenge.consumed_at)
 
     unittest.main(verbosity=2)

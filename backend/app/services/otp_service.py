@@ -48,7 +48,9 @@ ALLOWED_CHANNELS = {
 
 ALLOWED_PURPOSES = {
     "registration",
-    "password_reset"
+    "password_reset",
+    "email_change",
+    "phone_change"
 }
 
 
@@ -154,14 +156,12 @@ class OTPService:
                 "Unsupported verification purpose."
             )
 
-        # Password recovery currently uses
-        # verified email addresses only.
-
+        # Account recovery and email changes require email;
+        # phone changes require SMS. Registration permits both.
         if (
-            purpose == "password_reset"
-            and channel != "email"
+            (purpose in ("password_reset", "email_change") and channel != "email")
+            or (purpose == "phone_change" and channel != "sms")
         ):
-
             raise OTPValidationError(
                 "Unsupported verification combination."
             )
@@ -682,5 +682,58 @@ if __name__ == "__main__":
                 str(captured.exception)
             )
 
+
+    class ContactChangeOTPTests(unittest.TestCase):
+
+        def setUp(self):
+            self.service = OTPService(b"a" * 32)
+            self.code = "012345"
+            self.email = dict(challenge_id=uuid4(), destination="customer@example.com", purpose="email_change", channel="email")
+            self.phone = dict(challenge_id=uuid4(), destination="+918123456789", purpose="phone_change", channel="sms")
+
+        def test_email_change_round_trip(self):
+            digest = self.service.hash_code(self.code, **self.email)
+            self.assertTrue(self.service.verify_code(self.code, digest, **self.email))
+
+        def test_phone_change_round_trip(self):
+            digest = self.service.hash_code(self.code, **self.phone)
+            self.assertTrue(self.service.verify_code(self.code, digest, **self.phone))
+
+        def test_email_change_sms_rejected(self):
+            with self.assertRaises(OTPValidationError):
+                self.service.hash_code(self.code, **{**self.phone, "purpose": "email_change"})
+
+        def test_phone_change_email_rejected(self):
+            with self.assertRaises(OTPValidationError):
+                self.service.hash_code(self.code, **{**self.email, "purpose": "phone_change"})
+
+        def test_email_change_purpose_isolation(self):
+            digest = self.service.hash_code(self.code, **self.email)
+            for purpose in ("registration", "password_reset"):
+                with self.subTest(purpose=purpose):
+                    context = {**self.email, "purpose": purpose}
+                    self.assertFalse(self.service.verify_code(self.code, digest, **context))
+                    other = self.service.hash_code(self.code, **context)
+                    self.assertFalse(self.service.verify_code(self.code, other, **self.email))
+
+        def test_phone_change_purpose_isolation(self):
+            digest = self.service.hash_code(self.code, **self.phone)
+            context = {**self.phone, "purpose": "registration"}
+            self.assertFalse(self.service.verify_code(self.code, digest, **context))
+            other = self.service.hash_code(self.code, **context)
+            self.assertFalse(self.service.verify_code(self.code, other, **self.phone))
+
+        def test_replacement_destination_isolation(self):
+            for context, replacement in ((self.email, "other@example.com"), (self.phone, "+918765432109")):
+                with self.subTest(channel=context["channel"]):
+                    digest = self.service.hash_code(self.code, **context)
+                    self.assertFalse(self.service.verify_code(self.code, digest, **{**context, "destination": replacement}))
+
+        def test_contact_challenge_and_code_isolation(self):
+            for context in (self.email, self.phone):
+                with self.subTest(channel=context["channel"]):
+                    digest = self.service.hash_code(self.code, **context)
+                    self.assertFalse(self.service.verify_code(self.code, digest, **{**context, "challenge_id": uuid4()}))
+                    self.assertFalse(self.service.verify_code("999999", digest, **context))
 
     unittest.main(verbosity=2)

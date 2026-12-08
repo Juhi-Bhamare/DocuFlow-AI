@@ -12,7 +12,7 @@ from backend.app.db.model_registry import (
     OTPChallenge
 )
 
-from backend.app.services.otp_service import OTPService
+from backend.app.services.otp_service import OTPService, OTPValidationError
 
 from backend.app.services.otp_lifecycle_policy import (
     OTPChallengeState,
@@ -43,7 +43,9 @@ class OTPChallengeRepository:
         session: Session,
         *,
         pending_registration_id: UUID | None = None,
-        user_id: UUID | None = None
+        user_id: UUID | None = None,
+        purpose: str | None = None,
+        replacement_destination: str | None = None
     ):
 
         # Every OTP belongs to exactly one owner.
@@ -73,11 +75,36 @@ class OTPChallengeRepository:
         )
         self.user_id = user_id
 
-        self.purpose = (
+        default_purpose = (
             "registration"
             if pending_registration_id is not None
             else "password_reset"
         )
+        self.purpose = default_purpose if purpose is None else purpose
+
+        allowed_purposes = (
+            ("registration",)
+            if pending_registration_id is not None
+            else ("password_reset", "email_change", "phone_change")
+        )
+        if not isinstance(self.purpose, str) or self.purpose not in allowed_purposes:
+            raise OTPRepositoryError("Invalid OTP purpose for owner.")
+
+        if self.purpose in ("email_change", "phone_change"):
+            if not isinstance(replacement_destination, str) or not replacement_destination:
+                raise OTPRepositoryError("Replacement destination is required.")
+            channel = "email" if self.purpose == "email_change" else "sms"
+            try:
+                # Reuse the core OTP context normalization rules.
+                OTPService.validate_context(
+                    owner_id, replacement_destination, self.purpose, channel
+                )
+            except OTPValidationError:
+                raise OTPRepositoryError("Invalid replacement destination.") from None
+        elif replacement_destination is not None:
+            raise OTPRepositoryError("Destination override is not permitted.")
+
+        self._replacement_destination = replacement_destination
 
         self._owner = None
         self._locked_transaction = None
@@ -162,12 +189,10 @@ class OTPChallengeRepository:
             )
 
         if (
-            self.purpose == "password_reset"
-            and channel != "email"
+            (self.purpose in ("password_reset", "email_change") and channel != "email")
+            or (self.purpose == "phone_change" and channel != "sms")
         ):
-            raise OTPRepositoryError(
-                "Password recovery requires email."
-            )
+            raise OTPRepositoryError("Invalid channel for OTP purpose.")
 
     def _owner_condition(self):
 
@@ -190,6 +215,11 @@ class OTPChallengeRepository:
             if channel == "email"
             else self._owner.phone_number
         )
+
+        if self.purpose in ("email_change", "phone_change"):
+            if self._replacement_destination == destination:
+                raise OTPRepositoryError("Replacement destination must differ from current contact.")
+            destination = self._replacement_destination
 
         if (
             not isinstance(destination, str)
@@ -361,6 +391,12 @@ class OTPChallengeRepository:
 
         OTPLifecyclePolicy.validate_state(state)
 
+        destination = self.get_destination(channel)
+        try:
+            OTPService.validate_context(challenge_id, destination, self.purpose, channel)
+        except OTPValidationError:
+            raise OTPRepositoryError("Invalid OTP destination context.") from None
+
         challenge = OTPChallenge(
             id=challenge_id,
             pending_registration_id=(
@@ -369,7 +405,7 @@ class OTPChallengeRepository:
             user_id=self.user_id,
             channel=channel,
             purpose=self.purpose,
-            destination=self.get_destination(channel),
+            destination=destination,
             otp_digest=otp_digest,
             failed_attempts=0,
             max_attempts=max_attempts,
@@ -715,6 +751,102 @@ if __name__ == "__main__":
 
             self.session.commit.assert_not_called()
             self.session.rollback.assert_not_called()
+
+
+        def contact_repository(self, purpose="email_change", destination="replacement@example.com"):
+            return OTPChallengeRepository(
+                self.session, user_id=uuid4(), purpose=purpose,
+                replacement_destination=destination
+            )
+
+        def test_email_change_destination(self):
+            repo = self.contact_repository()
+            repo.lock_owner()
+            self.assertEqual(repo.get_destination("email"), "replacement@example.com")
+            self.assertEqual(self.owner.email, "customer@example.com")
+
+        def test_phone_change_destination(self):
+            repo = self.contact_repository("phone_change", "+918765432109")
+            repo.lock_owner()
+            self.assertEqual(repo.get_destination("sms"), "+918765432109")
+            self.assertEqual(self.owner.phone_number, "+918123456789")
+
+        def test_contact_change_channels(self):
+            for purpose, destination, wrong in (
+                ("email_change", "replacement@example.com", "sms"),
+                ("phone_change", "+918765432109", "email")
+            ):
+                with self.subTest(purpose=purpose):
+                    repo = self.contact_repository(purpose, destination)
+                    repo.lock_owner()
+                    with self.assertRaises(OTPRepositoryError):
+                        repo.get_latest(wrong)
+
+        def test_wrong_owner_purpose(self):
+            for purpose in ("password_reset", "email_change", "phone_change", "unknown"):
+                with self.subTest(purpose=purpose):
+                    with self.assertRaises(OTPRepositoryError):
+                        OTPChallengeRepository(self.session, pending_registration_id=uuid4(), purpose=purpose)
+            with self.assertRaises(OTPRepositoryError):
+                OTPChallengeRepository(self.session, user_id=uuid4(), purpose="registration")
+
+        def test_replacement_required(self):
+            for purpose in ("email_change", "phone_change"):
+                with self.subTest(purpose=purpose):
+                    with self.assertRaises(OTPRepositoryError):
+                        OTPChallengeRepository(self.session, user_id=uuid4(), purpose=purpose)
+
+        def test_legacy_destination_override_rejected(self):
+            for owner in ({"user_id": uuid4()}, {"pending_registration_id": uuid4()}):
+                with self.assertRaises(OTPRepositoryError):
+                    OTPChallengeRepository(self.session, **owner, replacement_destination="replacement@example.com")
+
+        def test_noncanonical_replacement_rejected(self):
+            for purpose, destination in (
+                ("email_change", "REPLACEMENT@EXAMPLE.COM"),
+                ("email_change", "not-an-email"),
+                ("phone_change", "invalid-number")
+            ):
+                with self.subTest(purpose=purpose, destination=destination):
+                    with self.assertRaises(OTPRepositoryError):
+                        self.contact_repository(purpose, destination)
+
+        def test_current_destination_rejected(self):
+            repo = self.contact_repository(destination=self.owner.email)
+            repo.lock_owner()
+            with self.assertRaises(OTPRepositoryError):
+                repo.get_destination("email")
+
+        def test_contact_queries_are_purpose_and_owner_scoped(self):
+            repo = self.contact_repository()
+            repo.lock_owner()
+            self.session.execute.return_value.scalars.return_value.all.return_value = []
+            for operation in (
+                lambda: repo.get_latest("email"),
+                lambda: repo.get_challenge(uuid4(), "email"),
+                lambda: repo.invalidate_open("email", self.now)
+            ):
+                operation()
+                compiled = self.session.execute.call_args.args[0].compile(dialect=postgresql.dialect())
+                self.assertIn("otp_challenges.purpose =", str(compiled))
+                self.assertIn("otp_challenges.user_id =", str(compiled))
+                self.assertIn("email_change", compiled.params.values())
+                self.assertIn(repo.user_id, compiled.params.values())
+
+        def test_create_contact_challenge(self):
+            repo = self.contact_repository()
+            repo.lock_owner()
+            challenge = repo.create_challenge(
+                challenge_id=uuid4(), channel="email", otp_digest="a" * 64,
+                created_at=self.now, expires_at=self.now + timedelta(minutes=5),
+                max_attempts=5
+            )
+            self.assertEqual(challenge.purpose, "email_change")
+            self.assertEqual(challenge.destination, "replacement@example.com")
+            self.assertEqual(challenge.user_id, repo.user_id)
+            self.assertIsNone(challenge.pending_registration_id)
+            self.session.add.assert_called_once_with(challenge)
+            self.session.commit.assert_not_called()
 
 
     unittest.main(verbosity=2)
