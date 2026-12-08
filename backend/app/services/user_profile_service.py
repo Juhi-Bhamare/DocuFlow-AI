@@ -16,8 +16,12 @@ from .database_connection import DatabaseConnection
 
 from .access_token_service import (
     AuthenticatedPrincipal,
-    InvalidAccessToken
+    InvalidAccessToken,
+    AccessTokenService
 )
+
+from .token_service import TokenService, TokenPurpose
+from .pending_registration_service import normalize_full_name
 
 
 # ==========================================
@@ -193,8 +197,103 @@ class UserProfileService:
         return result
 
 
+    # ======================================
+    # 6. UPDATE AUTHENTICATED USER PROFILE
+    # ======================================
+
+    def update_profile(
+        self,
+        *,
+        access_token: str,
+        full_name: str
+    ) -> UserProfileResult:
+
+        principal = AccessTokenService(
+            self._database
+        ).authenticate(access_token)
+
+        token_hash = TokenService().hash_token(
+            access_token, TokenPurpose.ACCESS
+        )
+        normalized_name = normalize_full_name(full_name)
+
+        with self._database.transaction() as session:
+
+            # Match the lock order used by refresh and revocation.
+            user = session.execute(
+                select(User)
+                .where(User.id == principal.user_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).scalar_one_or_none()
+
+            if (
+                user is None
+                or user.id != principal.user_id
+                or not user.is_active
+                or not user.full_name
+                or not user.password_hash
+                or not user.phone_number
+                or user.email_verified_at is None
+                or user.phone_verified_at is None
+            ):
+                raise self._invalid_session()
+
+            record = session.execute(
+                select(AuthSession)
+                .where(
+                    AuthSession.id == principal.session_id,
+                    AuthSession.user_id == user.id
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).scalar_one_or_none()
+
+            if record is None:
+                raise self._invalid_session()
+
+            # Use database time after both locks have been acquired.
+            now = session.execute(
+                select(func.clock_timestamp())
+            ).scalar_one()
+
+            if (
+                record.id != principal.session_id
+                or record.user_id != user.id
+                or record.revoked_at is not None
+                or record.access_token_hash != token_hash
+                or record.access_expires_at != principal.access_expires_at
+                or record.expires_at != principal.session_expires_at
+                or not (
+                    record.created_at <= now
+                    < record.access_expires_at <= record.expires_at
+                )
+            ):
+                raise self._invalid_session()
+
+            # A normalized no-op does not change the audit timestamp.
+            if user.full_name != normalized_name:
+                user.full_name = normalized_name
+                user.updated_at = now
+                session.flush()
+
+            result = UserProfileResult(
+                user_id=user.id,
+                full_name=user.full_name,
+                email=user.email,
+                phone_number=user.phone_number,
+                email_verified=user.email_verified_at is not None,
+                phone_verified=user.phone_verified_at is not None,
+                is_active=user.is_active,
+                created_at=user.created_at,
+                updated_at=user.updated_at
+            )
+
+        return result
+
+
 # ==========================================
-# 6. AUTOMATED USER PROFILE SERVICE TESTS
+# 7. AUTOMATED USER PROFILE SERVICE TESTS
 # ==========================================
 
 if __name__ == "__main__":
@@ -204,7 +303,8 @@ if __name__ == "__main__":
     from dataclasses import FrozenInstanceError
     from datetime import timedelta, timezone
     from types import SimpleNamespace
-    from unittest.mock import MagicMock
+    from unittest.mock import MagicMock, patch
+    from .pending_registration_service import RegistrationValidationError
     from uuid import uuid4
 
     from sqlalchemy.dialects import postgresql
@@ -724,6 +824,174 @@ if __name__ == "__main__":
             ):
 
                 self.get_profile()
+
+
+    class UserProfileUpdateServiceTests(unittest.TestCase):
+
+        def setUp(self):
+            self.database = MagicMock()
+            self.service = UserProfileService(self.database)
+            self.transaction = self.database.transaction.return_value
+            self.transaction.__exit__.return_value = False
+            self.session = self.transaction.__enter__.return_value
+            self.now = datetime.now(timezone.utc)
+            self.old_time = self.now - timedelta(days=1)
+            self.token = TokenService().generate_token()
+            self.principal = AuthenticatedPrincipal(
+                user_id=uuid4(), session_id=uuid4(),
+                access_expires_at=self.now + timedelta(minutes=15),
+                session_expires_at=self.now + timedelta(hours=24)
+            )
+            self.user = SimpleNamespace(
+                id=self.principal.user_id, full_name="Original User",
+                email="customer@example.com", phone_number="+918123456789",
+                password_hash="synthetic-hash", is_active=True,
+                email_verified_at=self.old_time,
+                phone_verified_at=self.old_time,
+                created_at=self.old_time, updated_at=self.old_time
+            )
+            self.record = SimpleNamespace(
+                id=self.principal.session_id, user_id=self.user.id,
+                access_token_hash=TokenService().hash_token(
+                    self.token, TokenPurpose.ACCESS
+                ),
+                created_at=self.old_time,
+                access_expires_at=self.principal.access_expires_at,
+                expires_at=self.principal.session_expires_at,
+                revoked_at=None
+            )
+            self.session.execute.return_value.scalar_one_or_none.side_effect = [
+                self.user, self.record
+            ]
+            self.session.execute.return_value.scalar_one.return_value = self.now
+            patcher = patch.object(
+                AccessTokenService, "authenticate", return_value=self.principal
+            )
+            self.authenticate = patcher.start()
+            self.addCleanup(patcher.stop)
+
+        def update(self, name="  Updated   User  "):
+            return self.service.update_profile(
+                access_token=self.token, full_name=name
+            )
+
+        def test_normalized_update_preserves_other_fields(self):
+            before = vars(self.user).copy()
+            session_before = vars(self.record).copy()
+            result = self.update()
+            self.assertEqual(result.full_name, "Updated User")
+            self.assertEqual(result.updated_at, self.now)
+            self.assertEqual(result.user_id, self.user.id)
+            self.assertEqual(vars(self.user), {
+                **before, "full_name": "Updated User", "updated_at": self.now
+            })
+            self.assertEqual(vars(self.record), session_before)
+            self.session.flush.assert_called_once()
+            self.authenticate.assert_called_once_with(self.token)
+            self.transaction.__exit__.assert_called_once_with(None, None, None)
+
+        def test_unicode_normalization(self):
+            self.assertEqual(self.update("Jose\u0301 García").full_name, "José García")
+
+        def test_noop_preserves_timestamp(self):
+            result = self.update(" Original  User ")
+            self.assertEqual(result.updated_at, self.old_time)
+            self.session.flush.assert_not_called()
+
+        def test_invalid_names_rejected_before_write_transaction(self):
+            for name in ("", "   ", "123", "a" * 121, "A\x00B", "A\u200bB"):
+                with self.subTest(name=repr(name)):
+                    with self.assertRaises(RegistrationValidationError):
+                        self.update(name)
+            self.database.transaction.assert_not_called()
+
+        def test_invalid_access_rejected(self):
+            self.authenticate.side_effect = InvalidAccessToken("Invalid token")
+            with self.assertRaises(InvalidAccessToken):
+                self.update()
+            self.database.transaction.assert_not_called()
+
+        def test_missing_user_rejected(self):
+            self.session.execute.return_value.scalar_one_or_none.side_effect = [None]
+            with self.assertRaises(InvalidAccessToken):
+                self.update()
+            self.session.flush.assert_not_called()
+
+        def test_inactive_user_rejected(self):
+            self.user.is_active = False
+            with self.assertRaises(InvalidAccessToken):
+                self.update()
+            self.session.flush.assert_not_called()
+
+        def test_unverified_user_rejected(self):
+            self.user.email_verified_at = None
+            with self.assertRaises(InvalidAccessToken):
+                self.update()
+            self.session.flush.assert_not_called()
+
+        def test_missing_session_rejected(self):
+            self.session.execute.return_value.scalar_one_or_none.side_effect = [self.user, None]
+            with self.assertRaises(InvalidAccessToken):
+                self.update()
+            self.session.flush.assert_not_called()
+
+        def test_cross_account_session_rejected(self):
+            self.record.user_id = uuid4()
+            with self.assertRaises(InvalidAccessToken):
+                self.update()
+            self.session.flush.assert_not_called()
+
+        def test_revoked_session_rejected(self):
+            self.record.revoked_at = self.now
+            with self.assertRaises(InvalidAccessToken):
+                self.update()
+            self.session.flush.assert_not_called()
+
+        def test_expired_session_rejected(self):
+            self.session.execute.return_value.scalar_one.return_value = self.principal.access_expires_at
+            with self.assertRaises(InvalidAccessToken):
+                self.update()
+            self.session.flush.assert_not_called()
+
+        def test_replaced_access_token_rejected(self):
+            self.record.access_token_hash = TokenService().hash_token(
+                TokenService().generate_token(), TokenPurpose.ACCESS
+            )
+            with self.assertRaises(InvalidAccessToken):
+                self.update()
+            self.session.flush.assert_not_called()
+
+        def test_stale_principal_rejected(self):
+            self.record.access_expires_at += timedelta(seconds=1)
+            with self.assertRaises(InvalidAccessToken):
+                self.update()
+            self.session.flush.assert_not_called()
+
+        def test_lock_order_and_owner_scope(self):
+            self.update()
+            statements = [call.args[0].compile(dialect=postgresql.dialect())
+                          for call in self.session.execute.call_args_list]
+            self.assertEqual(len(statements), 3)
+            self.assertIn("FROM docuflow.users", str(statements[0]))
+            self.assertIn("FOR UPDATE", str(statements[0]))
+            self.assertIn(self.user.id, statements[0].params.values())
+            self.assertIn("FROM docuflow.auth_sessions", str(statements[1]))
+            self.assertIn("FOR UPDATE", str(statements[1]))
+            self.assertIn(self.user.id, statements[1].params.values())
+            self.assertIn(self.record.id, statements[1].params.values())
+            self.assertIn("clock_timestamp()", str(statements[2]))
+
+        def test_commit_failure_propagates(self):
+            self.transaction.__exit__.side_effect = RuntimeError("Synthetic commit failure")
+            with self.assertRaises(RuntimeError):
+                self.update()
+
+        def test_response_excludes_credentials(self):
+            result = self.update()
+            response = UserProfileResponse(**vars(result))
+            self.assertEqual(len(response.model_dump()), 9)
+            for name in ("password_hash", "access_token", "refresh_token", "session_id"):
+                self.assertNotIn(name, response.model_dump())
 
 
     print("=" * 65)

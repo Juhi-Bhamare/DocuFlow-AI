@@ -36,7 +36,8 @@ from .schemas.auth import (
 )
 
 from .schemas.user_profile import (
-    UserProfileResponse
+    UserProfileResponse,
+    UserProfileUpdateRequest
 )
 
 from .services.access_token_service import (
@@ -758,4 +759,67 @@ def change_current_password(
             "Password changed successfully. "
             "Please log in with your new password."
         )
+    )
+
+
+# ==========================================
+# 15. UPDATE AUTHENTICATED USER PROFILE
+# ==========================================
+
+@router.patch(
+    "/me",
+    response_model=UserProfileResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update authenticated user profile",
+    description=(
+        "Update the authenticated user's full name. "
+        "Requires a valid bearer access token and a "
+        "trusted browser origin. Account identity is "
+        "determined exclusively from the access token. "
+        "Existing authentication sessions are preserved."
+    )
+)
+def update_current_user(
+    payload: UserProfileUpdateRequest,
+    request: Request,
+    response: Response,
+    access_token: BearerToken,
+    services: AuthServicesDependency
+) -> UserProfileResponse:
+
+    response.headers["Cache-Control"] = "no-store"
+
+    validate_browser_request(
+        request,
+        require_origin=True
+    )
+
+    # The service authenticates the original access token
+    # and revalidates it under user and session row locks.
+    # Name validation errors use the centralized handler.
+
+    try:
+
+        result = services.user_profiles.update_profile(
+            access_token=access_token,
+            full_name=payload.full_name
+        )
+
+    except InvalidAccessToken:
+
+        raise authentication_error() from None
+
+    # Return only permitted profile fields.
+    # Do not rotate credentials or modify refresh cookies.
+
+    return UserProfileResponse(
+        user_id=result.user_id,
+        full_name=result.full_name,
+        email=result.email,
+        phone_number=result.phone_number,
+        email_verified=result.email_verified,
+        phone_verified=result.phone_verified,
+        is_active=result.is_active,
+        created_at=result.created_at,
+        updated_at=result.updated_at
     )

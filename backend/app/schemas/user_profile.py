@@ -12,6 +12,10 @@ from pydantic import (
 
 from .auth import AuthSchema
 
+from ..services.pending_registration_service import (
+    MAX_RAW_NAME_LENGTH
+)
+
 
 # ==========================================
 # 1. REUSABLE PROFILE FIELD TYPES
@@ -42,6 +46,15 @@ ProfilePhoneNumber = Annotated[
         min_length=3,
         max_length=16,
         pattern=r"^\+[1-9][0-9]{1,14}$"
+    )
+]
+
+ProfileFullNameInput = Annotated[
+    str,
+    StringConstraints(
+        strict=True,
+        min_length=1,
+        max_length=MAX_RAW_NAME_LENGTH
     )
 ]
 
@@ -76,7 +89,24 @@ class UserProfileResponse(AuthSchema):
 
 
 # ==========================================
-# 3. AUTOMATED PROFILE SCHEMA TESTS
+# 3. AUTHENTICATED PROFILE UPDATE REQUEST
+# ==========================================
+
+class UserProfileUpdateRequest(AuthSchema):
+
+    full_name: ProfileFullNameInput = Field(
+        description=(
+            "The replacement full name. "
+            "The profile service normalizes "
+            "and validates the supplied name "
+            "using the existing registration "
+            "name validation policy."
+        )
+    )
+
+
+# ==========================================
+# 4. AUTOMATED PROFILE SCHEMA TESTS
 # ==========================================
 
 if __name__ == "__main__":
@@ -121,6 +151,7 @@ if __name__ == "__main__":
             return UserProfileResponse(
                 **arguments
             )
+
 
         # ==================================
         # VALID PROFILE RESPONSES
@@ -214,6 +245,7 @@ if __name__ == "__main__":
                 }
             )
 
+
         # ==================================
         # SENSITIVE FIELD PROTECTION
         # ==================================
@@ -291,6 +323,7 @@ if __name__ == "__main__":
                 self.data["phone_number"],
                 representation
             )
+
 
         # ==================================
         # PROFILE FIELD VALIDATION
@@ -426,6 +459,7 @@ if __name__ == "__main__":
                                 }
                             )
 
+
         # ==================================
         # TIMESTAMP VALIDATION
         # ==================================
@@ -450,6 +484,7 @@ if __name__ == "__main__":
                     updated_at=datetime.now()
                 )
 
+
         # ==================================
         # SCHEMA IMMUTABILITY
         # ==================================
@@ -468,9 +503,297 @@ if __name__ == "__main__":
 
             for field_name in self.data:
 
-                arguments = self.data.copy()
+                with self.subTest(
+                    field=field_name
+                ):
 
-                del arguments[field_name]
+                    arguments = self.data.copy()
+
+                    del arguments[field_name]
+
+                    with self.assertRaises(
+                        ValidationError
+                    ):
+
+                        UserProfileResponse(
+                            **arguments
+                        )
+
+
+    # ======================================
+    # 5. PROFILE UPDATE REQUEST TESTS
+    # ======================================
+
+    class UserProfileUpdateSchemaTests(
+        unittest.TestCase
+    ):
+
+        def build_request(self, **overrides):
+
+            arguments = {
+                "full_name": "Updated Test User",
+                **overrides
+            }
+
+            return UserProfileUpdateRequest(
+                **arguments
+            )
+
+
+        # ==================================
+        # VALID UPDATE REQUESTS
+        # ==================================
+
+        def test_valid_profile_update(self):
+
+            request = self.build_request()
+
+            self.assertEqual(
+                request.full_name,
+                "Updated Test User"
+            )
+
+        def test_unicode_name_accepted(self):
+
+            names = (
+                "José García",
+                "जुही भामरे",
+                "山田 太郎"
+            )
+
+            for name in names:
+
+                with self.subTest(name=name):
+
+                    request = self.build_request(
+                        full_name=name
+                    )
+
+                    self.assertEqual(
+                        request.full_name,
+                        name
+                    )
+
+        def test_raw_whitespace_preserved(self):
+
+            name = "  Updated   Test User  "
+
+            request = self.build_request(
+                full_name=name
+            )
+
+            self.assertEqual(
+                request.full_name,
+                name
+            )
+
+        def test_maximum_raw_name_length(self):
+
+            name = "a" * MAX_RAW_NAME_LENGTH
+
+            request = self.build_request(
+                full_name=name
+            )
+
+            self.assertEqual(
+                len(request.full_name),
+                MAX_RAW_NAME_LENGTH
+            )
+
+        def test_raw_input_limit_matches_registration(self):
+
+            schema = (
+                UserProfileUpdateRequest
+                .model_json_schema()
+            )
+
+            field_schema = schema[
+                "properties"
+            ]["full_name"]
+
+            self.assertEqual(
+                field_schema["maxLength"],
+                MAX_RAW_NAME_LENGTH
+            )
+
+        def test_update_json_serialization(self):
+
+            request = self.build_request()
+
+            self.assertEqual(
+                request.model_dump(
+                    mode="json"
+                ),
+                {
+                    "full_name": "Updated Test User"
+                }
+            )
+
+        def test_exact_editable_fields(self):
+
+            request = self.build_request()
+
+            self.assertEqual(
+                set(request.model_dump()),
+                {"full_name"}
+            )
+
+
+        # ==================================
+        # INVALID UPDATE REQUESTS
+        # ==================================
+
+        def test_missing_full_name_rejected(self):
+
+            with self.assertRaises(
+                ValidationError
+            ):
+
+                UserProfileUpdateRequest()
+
+        def test_empty_full_name_rejected(self):
+
+            with self.assertRaises(
+                ValidationError
+            ):
+
+                self.build_request(
+                    full_name=""
+                )
+
+        def test_null_full_name_rejected(self):
+
+            with self.assertRaises(
+                ValidationError
+            ):
+
+                self.build_request(
+                    full_name=None
+                )
+
+        def test_non_string_full_names_rejected(self):
+
+            invalid_values = (
+                123456,
+                True,
+                False,
+                12.5,
+                [],
+                {},
+                b"Test User"
+            )
+
+            for value in invalid_values:
+
+                with self.subTest(
+                    value_type=type(value).__name__
+                ):
+
+                    with self.assertRaises(
+                        ValidationError
+                    ):
+
+                        self.build_request(
+                            full_name=value
+                        )
+
+        def test_oversized_raw_name_rejected(self):
+
+            with self.assertRaises(
+                ValidationError
+            ):
+
+                self.build_request(
+                    full_name=(
+                        "a" * (
+                            MAX_RAW_NAME_LENGTH + 1
+                        )
+                    )
+                )
+
+
+        # ==================================
+        # MASS ASSIGNMENT PROTECTION
+        # ==================================
+
+        def test_account_identity_fields_rejected(self):
+
+            forbidden_fields = {
+                "user_id": str(uuid4()),
+                "id": str(uuid4()),
+                "session_id": str(uuid4()),
+                "account_id": str(uuid4())
+            }
+
+            for key, value in forbidden_fields.items():
+
+                with self.subTest(field=key):
+
+                    with self.assertRaises(
+                        ValidationError
+                    ):
+
+                        self.build_request(
+                            **{key: value}
+                        )
+
+        def test_contact_changes_rejected(self):
+
+            forbidden_fields = {
+                "email": "replacement@example.com",
+                "phone_number": "+918123456789"
+            }
+
+            for key, value in forbidden_fields.items():
+
+                with self.subTest(field=key):
+
+                    with self.assertRaises(
+                        ValidationError
+                    ):
+
+                        self.build_request(
+                            **{key: value}
+                        )
+
+        def test_account_status_changes_rejected(self):
+
+            forbidden_fields = {
+                "email_verified": True,
+                "phone_verified": True,
+                "is_active": True,
+                "is_admin": True,
+                "role": "admin"
+            }
+
+            for key, value in forbidden_fields.items():
+
+                with self.subTest(field=key):
+
+                    with self.assertRaises(
+                        ValidationError
+                    ):
+
+                        self.build_request(
+                            **{key: value}
+                        )
+
+        def test_credentials_rejected(self):
+
+            forbidden_fields = (
+                "password",
+                "password_hash",
+                "current_password",
+                "new_password",
+                "access_token",
+                "refresh_token",
+                "access_token_hash",
+                "refresh_token_hash",
+                "otp_code",
+                "otp_digest"
+            )
+
+            for field_name in forbidden_fields:
 
                 with self.subTest(
                     field=field_name
@@ -480,9 +803,86 @@ if __name__ == "__main__":
                         ValidationError
                     ):
 
-                        UserProfileResponse(
-                            **arguments
+                        self.build_request(
+                            **{
+                                field_name:
+                                    "PRIVATE_VALUE"
+                            }
                         )
+
+        def test_audit_timestamp_changes_rejected(self):
+
+            now = datetime.now(
+                timezone.utc
+            )
+
+            forbidden_fields = (
+                "created_at",
+                "updated_at",
+                "email_verified_at",
+                "phone_verified_at"
+            )
+
+            for field_name in forbidden_fields:
+
+                with self.subTest(
+                    field=field_name
+                ):
+
+                    with self.assertRaises(
+                        ValidationError
+                    ):
+
+                        self.build_request(
+                            **{field_name: now}
+                        )
+
+        def test_unknown_fields_rejected(self):
+
+            with self.assertRaises(
+                ValidationError
+            ):
+
+                self.build_request(
+                    unexpected_field="unexpected"
+                )
+
+
+        # ==================================
+        # IMMUTABILITY AND ERROR PRIVACY
+        # ==================================
+
+        def test_update_request_is_immutable(self):
+
+            request = self.build_request()
+
+            with self.assertRaises(
+                ValidationError
+            ):
+
+                request.full_name = (
+                    "Another Name"
+                )
+
+        def test_invalid_input_hidden_from_error_string(self):
+
+            private_value = (
+                "PRIVATE_INVALID_NAME_" *
+                (MAX_RAW_NAME_LENGTH + 1)
+            )
+
+            with self.assertRaises(
+                ValidationError
+            ) as context:
+
+                self.build_request(
+                    full_name=private_value
+                )
+
+            self.assertNotIn(
+                "PRIVATE_INVALID_NAME_",
+                str(context.exception)
+            )
 
 
     print("=" * 65)
