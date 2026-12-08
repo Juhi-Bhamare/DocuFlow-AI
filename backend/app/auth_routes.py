@@ -27,7 +27,12 @@ from .schemas.auth import (
     AccountCreationResponse,
     LoginRequest,
     AuthSessionResponse,
-    AuthMessageResponse
+    AuthMessageResponse,
+    PasswordRecoveryRequest,
+    PasswordRecoveryVerifyRequest,
+    PasswordRecoveryVerifyResponse,
+    PasswordResetRequest,
+    PasswordChangeRequest
 )
 
 from .schemas.user_profile import (
@@ -511,4 +516,246 @@ def logout_all_sessions(
 
     return AuthMessageResponse(
         message="Logged out from all devices successfully."
+    )
+
+
+# ==========================================
+# 11. REQUEST PASSWORD RECOVERY
+# ==========================================
+
+@router.post(
+    "/password/recovery/request",
+    response_model=AuthMessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Request password recovery code",
+    description=(
+        "Request an email verification code for password "
+        "recovery. Returns a generic response regardless "
+        "of whether an eligible account exists. "
+        "Requires a trusted browser origin. "
+        "Authentication is not required."
+    )
+)
+def request_password_recovery(
+    payload: PasswordRecoveryRequest,
+    request: Request,
+    response: Response,
+    services: AuthServicesDependency,
+    client_ip: ClientIP
+) -> AuthMessageResponse:
+
+    response.headers["Cache-Control"] = "no-store"
+
+    # Validate the browser request before
+    # performing account recovery operations.
+
+    validate_browser_request(
+        request,
+        require_origin=True
+    )
+
+    # The existing service handles normalization,
+    # account eligibility, rate limiting,
+    # OTP issuance and email delivery.
+    #
+    # Its generic message must not disclose
+    # whether the requested account exists.
+
+    message = services.recovery_request.request_recovery(
+        email=payload.email,
+        client_ip=client_ip
+    )
+
+    return AuthMessageResponse(
+        message=message
+    )
+
+
+# ==========================================
+# 12. VERIFY PASSWORD RECOVERY OTP
+# ==========================================
+
+@router.post(
+    "/password/recovery/verify",
+    response_model=PasswordRecoveryVerifyResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Verify password recovery code",
+    description=(
+        "Verify an email recovery code and issue a "
+        "short-lived, single-use password reset token. "
+        "Successful verification consumes the recovery "
+        "code and invalidates previous unused reset "
+        "credentials. Requires a trusted browser origin."
+    )
+)
+def verify_password_recovery(
+    payload: PasswordRecoveryVerifyRequest,
+    request: Request,
+    response: Response,
+    services: AuthServicesDependency,
+    client_ip: ClientIP
+) -> PasswordRecoveryVerifyResponse:
+
+    response.headers["Cache-Control"] = "no-store"
+
+    validate_browser_request(
+        request,
+        require_origin=True
+    )
+
+    # Verification failures propagate through
+    # the centralized authentication error handler.
+    #
+    # Never expose recovery challenge IDs,
+    # internal account identifiers or OTP hashes.
+
+    result = services.recovery_verification.verify_recovery(
+        email=payload.email,
+        code=payload.code.get_secret_value(),
+        client_ip=client_ip
+    )
+
+    # The reset token is intentionally returned
+    # only after successful OTP verification.
+
+    return PasswordRecoveryVerifyResponse(
+        reset_token=result.reset_token,
+        expires_at=result.expires_at
+    )
+
+
+# ==========================================
+# 13. RESET FORGOTTEN PASSWORD
+# ==========================================
+
+@router.post(
+    "/password/reset",
+    response_model=AuthMessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Reset forgotten password",
+    description=(
+        "Reset an account password using a valid "
+        "single-use password reset credential. "
+        "Consumes the reset token, invalidates outstanding "
+        "recovery credentials and revokes existing account "
+        "sessions. Requires a trusted browser origin. "
+        "An existing authenticated session is not required."
+    )
+)
+def reset_forgotten_password(
+    payload: PasswordResetRequest,
+    request: Request,
+    response: Response,
+    services: AuthServicesDependency,
+    client_ip: ClientIP
+) -> AuthMessageResponse:
+
+    response.headers["Cache-Control"] = "no-store"
+
+    validate_browser_request(
+        request,
+        require_origin=True
+    )
+
+    # The reset token determines account ownership.
+    #
+    # The service validates the credential,
+    # securely hashes the new password,
+    # consumes the reset token and revokes
+    # existing sessions in a database transaction.
+
+    services.password_reset.reset_password(
+        reset_token=payload.reset_token.get_secret_value(),
+        new_password=payload.new_password.get_secret_value(),
+        client_ip=client_ip
+    )
+
+    # Remove the current browser's refresh cookie
+    # only after the password reset has committed.
+
+    clear_refresh_cookie(
+        request,
+        response
+    )
+
+    # Do not expose password hashes, internal
+    # account identifiers or revoked session counts.
+
+    return AuthMessageResponse(
+        message=(
+            "Password reset successfully. "
+            "Please log in with your new password."
+        )
+    )
+
+
+# ==========================================
+# 14. CHANGE AUTHENTICATED USER PASSWORD
+# ==========================================
+
+@router.post(
+    "/password/change",
+    response_model=AuthMessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Change authenticated user password",
+    description=(
+        "Change the authenticated account password "
+        "after verifying the existing password. "
+        "Revokes all existing account sessions, including "
+        "the current session, and invalidates outstanding "
+        "password recovery credentials. Requires a valid "
+        "bearer access token and a trusted browser origin."
+    )
+)
+def change_current_password(
+    payload: PasswordChangeRequest,
+    request: Request,
+    response: Response,
+    access_token: BearerToken,
+    services: AuthServicesDependency,
+    client_ip: ClientIP
+) -> AuthMessageResponse:
+
+    response.headers["Cache-Control"] = "no-store"
+
+    validate_browser_request(
+        request,
+        require_origin=True
+    )
+
+    # The account identity is determined exclusively
+    # from the authenticated access token.
+    #
+    # The service verifies the current password,
+    # applies existing login rate limits, validates
+    # the replacement password and revalidates the
+    # authentication session under database locks.
+
+    services.password_change.change_password(
+        access_token=access_token,
+        current_password=(
+            payload.current_password.get_secret_value()
+        ),
+        new_password=(
+            payload.new_password.get_secret_value()
+        ),
+        client_ip=client_ip
+    )
+
+    # The service has committed the password change
+    # and revoked existing sessions.
+    #
+    # Clear the browser credential only after
+    # successful completion of that transaction.
+
+    clear_refresh_cookie(
+        request,
+        response
+    )
+
+    return AuthMessageResponse(
+        message=(
+            "Password changed successfully. "
+            "Please log in with your new password."
+        )
     )
