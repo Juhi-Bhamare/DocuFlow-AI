@@ -26,6 +26,7 @@ from .account_creation_service import AccountCreationService
 from .login_credential_service import LoginCredentialService
 from .auth_session_service import AuthSessionService
 from .access_token_service import AccessTokenService
+from .user_profile_service import UserProfileService
 from .refresh_token_service import RefreshTokenService
 from .session_revocation_service import SessionRevocationService
 
@@ -65,6 +66,7 @@ class AuthenticationServices:
     login_credentials: LoginCredentialService
     sessions: AuthSessionService
     access_tokens: AccessTokenService
+    user_profiles: UserProfileService
     refresh_tokens: RefreshTokenService
     session_revocation: SessionRevocationService
 
@@ -153,6 +155,10 @@ def create_auth_services(
         database
     )
 
+    user_profiles = UserProfileService(
+        database
+    )
+
     refresh_tokens = RefreshTokenService(
         database,
         settings
@@ -214,6 +220,7 @@ def create_auth_services(
         login_credentials=login_credentials,
         sessions=sessions,
         access_tokens=access_tokens,
+        user_profiles=user_profiles,
         refresh_tokens=refresh_tokens,
         session_revocation=session_revocation,
         recovery_request=recovery_request,
@@ -360,6 +367,10 @@ if __name__ == "__main__":
                     AccessTokenService
                 ),
                 (
+                    self.services.user_profiles,
+                    UserProfileService
+                ),
+                (
                     self.services.refresh_tokens,
                     RefreshTokenService
                 ),
@@ -405,6 +416,7 @@ if __name__ == "__main__":
                 self.services.login_credentials,
                 self.services.sessions,
                 self.services.access_tokens,
+                self.services.user_profiles,
                 self.services.refresh_tokens,
                 self.services.session_revocation,
                 self.services.recovery_request,
