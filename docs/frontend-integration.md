@@ -45,6 +45,14 @@ values and cross-site Fetch Metadata on protected browser requests.
 | Passwords | `POST /password/recovery/request`, `/password/recovery/verify`, `/password/reset`, `/password/change` |
 | Preferences | `GET` or `PUT /preferences` |
 
+Settings reload account preferences after login and refresh. The saved
+appearance applies only while the account is active. Answer language controls
+the requested AI response language and leaves interface text in English.
+Contact changes and password changes revoke account sessions. Account
+deletion requires the current password and the exact confirmation
+`DELETE MY ACCOUNT`. Owned documents and dependent review records can block
+deletion.
+
 Keep the opaque access token in memory and send it as
 `Authorization: Bearer <access_token>` for protected calls. Login and refresh
 return expiration timestamps and set an HttpOnly, SameSite=Strict cookie

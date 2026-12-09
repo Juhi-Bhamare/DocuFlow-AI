@@ -92,12 +92,22 @@ def wait_for_free_ports():
                 raise RuntimeError(f"Stop the application listening on port {port} first.") from None
 
 
-def seed_document_accounts(stack):
+def clean_seeded_user(user_id):
+    database = DatabaseConnection()
+    try:
+        with database.transaction() as session:
+            session.execute(delete(Document).where(Document.user_id == user_id))
+            session.execute(delete(User).where(User.id == user_id))
+    finally:
+        database.dispose()
+
+
+def seed_accounts(stack, labels):
     database = DatabaseConnection()
     accounts = []
     try:
         with database.transaction() as session:
-            for label in ("Library Owner", "Separate Reader"):
+            for label in labels:
                 email = f"docuflow.browser.{uuid4().hex}@example.com"
                 phone = f"+919{secrets.randbelow(10**9):09d}"
                 password = f"Test-{uuid4()}"
@@ -107,18 +117,18 @@ def seed_document_accounts(stack):
                     ).limit(1)) is not None:
                         raise RuntimeError("Synthetic fixture is already in use.")
                 now = datetime.now(timezone.utc)
-                session.add(User(full_name=label, email=email, phone_number=phone,
+                user_id = uuid4()
+                session.add(User(id=user_id, full_name=label, email=email, phone_number=phone,
                                  email_verified_at=now, phone_verified_at=now, is_active=True,
                                  password_hash=PasswordService().hash_password(password)))
                 accounts.append({"email": email, "phone": phone, "password": password})
-        for account in accounts:
-            stack.callback(cleanup_identity, account["email"], account["phone"])
+                stack.callback(clean_seeded_user, user_id)
         return accounts
     finally:
         database.dispose()
 
 
-def run(documents=False, match=None):
+def run(documents=False, match=None, settings=False):
     verify_local_configuration()
     verify_delivery()
     wait_for_free_ports()
@@ -152,9 +162,29 @@ def run(documents=False, match=None):
         stack.callback(cleanup_identity, email, phone)
         browser_env = dict(os.environ, DOCUFLOW_AUTH_FIXTURE=str(inbox),
                            DOCUFLOW_BROWSER_CHANNEL=os.environ.get("DOCUFLOW_BROWSER_CHANNEL", "msedge"))
+        replacement_email = None
+        replacement_phone = None
+        if settings:
+            profile, contact, security = seed_accounts(stack, ("Settings Tester", "Contact Tester", "Security Tester"))
+            replacement_email = f"docuflow.browser.{uuid4().hex}@example.com"
+            replacement_phone = f"+919{secrets.randbelow(10**9):09d}"
+            database = DatabaseConnection()
+            try:
+                with database.session_factory() as session:
+                    for model in (User, PendingRegistration):
+                        if session.scalar(select(model.id).where(
+                            (model.email == replacement_email) | (model.phone_number == replacement_phone),
+                        ).limit(1)) is not None:
+                            raise RuntimeError("Replacement fixture is already in use.")
+            finally:
+                database.dispose()
+            contact.update(newEmail=replacement_email, newPhone=replacement_phone)
+            fixture = inbox / "settings-account.json"
+            fixture.write_text(json.dumps({"profile": profile, "contact": contact, "security": security}), encoding="utf-8")
+            browser_env["DOCUFLOW_SETTINGS_FIXTURE"] = str(fixture)
         if documents:
             fixture = inbox / "document-accounts.json"
-            fixture.write_text(json.dumps(seed_document_accounts(stack)), encoding="utf-8")
+            fixture.write_text(json.dumps(seed_accounts(stack, ("Library Owner", "Separate Reader"))), encoding="utf-8")
             browser_env["DOCUFLOW_DOCUMENT_FIXTURE"] = str(fixture)
             (inbox / "workspace.pdf").write_bytes(make_pdf([
                 ["OCEAN ECOLOGY NOTES", "Blue whales are marine mammals.",
@@ -196,11 +226,15 @@ def run(documents=False, match=None):
             original_email(delivery, recipient, code, purpose)
             if recipient == email and purpose in {"registration", "password_reset"}:
                 (inbox / purpose).write_text(code, encoding="ascii")
+            if recipient == replacement_email and purpose == "email_change":
+                (inbox / purpose).write_text(code, encoding="ascii")
 
         def capture_sms(delivery, recipient, code, purpose):
             original_sms(delivery, recipient, code, purpose)
             if recipient == phone and purpose == "registration":
                 (inbox / "sms").write_text(code, encoding="ascii")
+            if recipient == replacement_phone and purpose == "phone_change":
+                (inbox / purpose).write_text(code, encoding="ascii")
 
         stack.callback(clean_rate_limits, buckets)
         stack.enter_context(patch.object(rate_limit_service.RateLimitService, "hash_subject", track_hash))
@@ -229,7 +263,7 @@ def run(documents=False, match=None):
             timeout=360 if documents else 180,
         )
         output = result.stdout + result.stderr
-        for purpose in ("registration", "sms", "password_reset"):
+        for purpose in ("registration", "sms", "password_reset", "email_change", "phone_change"):
             path = inbox / purpose
             if path.exists():
                 output = output.replace(path.read_text(encoding="ascii"), "[code]")
@@ -242,7 +276,8 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--documents", action="store_true", help="Include live document processing and indexing.")
+    parser.add_argument("--settings", action="store_true", help="Include live account settings workflows.")
     parser.add_argument("--match", help="Run browser tests whose names match this expression.")
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     args = parser.parse_args()
-    raise SystemExit(run(documents=args.documents, match=args.match))
+    raise SystemExit(run(documents=args.documents, match=args.match, settings=args.settings))

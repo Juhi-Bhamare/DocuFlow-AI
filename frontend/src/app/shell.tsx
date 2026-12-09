@@ -1,10 +1,20 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { Files, LayoutGrid, Layers3, Menu, MessagesSquare, ShieldCheck, X } from 'lucide-react';
+import {
+  Files,
+  LayoutGrid,
+  Layers3,
+  Menu,
+  MessagesSquare,
+  Settings,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { sessionStore } from '../features/auth/session';
 import { useAuthAction } from '../features/auth/use-auth-action';
 import { ThemeMenu } from '../shared/theme/theme-menu';
+import { AccountThemeMenu } from '../features/settings/preference-settings';
 import { Button } from '../shared/ui/primitives';
 
 const navigation = [
@@ -12,6 +22,7 @@ const navigation = [
   { to: '/workspace', label: 'Dashboard', Icon: LayoutGrid },
   { to: '/documents', label: 'Documents', Icon: Files },
   { to: '/conversations', label: 'Conversations', Icon: MessagesSquare },
+  { to: '/settings', label: 'Settings', Icon: Settings },
   { to: '/components', label: 'Components', Icon: Layers3 },
 ];
 
@@ -33,7 +44,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <NavLink
             key={to}
             to={to}
-            end={to !== '/documents'}
+            end={to !== '/documents' && to !== '/settings'}
             onClick={onNavigate}
             className={({ isActive }) => (isActive ? 'selected' : '')}
           >
@@ -103,7 +114,7 @@ export function Shell() {
             <span aria-hidden="true">/</span>
             <strong>{section}</strong>
           </div>
-          <ThemeMenu />
+          {session.status === 'authenticated' ? <AccountThemeMenu /> : <ThemeMenu />}
           {session.status === 'authenticated' ? (
             <Button
               busy={logout.busy}

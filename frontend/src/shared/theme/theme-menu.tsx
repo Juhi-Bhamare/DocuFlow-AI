@@ -2,6 +2,7 @@ import { ChevronsUpDown, Monitor, Moon, Sun } from 'lucide-react';
 import { ChoiceMenu } from '../ui/overlays';
 import { Button } from '../ui/primitives';
 import { setTheme, useTheme } from './preference';
+import type { Theme } from './preference';
 
 const choices = [
   { value: 'system', label: 'System', icon: <Monitor size={16} aria-hidden="true" /> },
@@ -9,7 +10,13 @@ const choices = [
   { value: 'dark', label: 'Dark', icon: <Moon size={16} aria-hidden="true" /> },
 ] as const;
 
-export function ThemeMenu() {
+export function ThemeMenu({
+  onChange = setTheme,
+  disabled = false,
+}: {
+  onChange?: (theme: Theme) => void;
+  disabled?: boolean;
+} = {}) {
   const theme = useTheme();
   const selection = choices.find((choice) => choice.value === theme) ?? choices[0];
   return (
@@ -17,10 +24,11 @@ export function ThemeMenu() {
       label="Appearance"
       value={theme}
       options={choices}
-      onChange={setTheme}
+      onChange={onChange}
       trigger={
         <Button
           variant="ghost"
+          disabled={disabled}
           aria-label={`Appearance: ${selection.label}`}
           className="appearance-button"
         >

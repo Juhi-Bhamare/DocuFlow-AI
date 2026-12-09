@@ -10,6 +10,12 @@ import { Recovery } from '../features/auth/recovery';
 import { sessionStore } from '../features/auth/session';
 import { Card, Skeleton, State } from '../shared/ui/primitives';
 import { Shell } from './shell';
+import { SettingsLayout } from '../features/settings/settings-layout';
+import { ProfileSettings } from '../features/settings/profile-settings';
+import { SecuritySettings } from '../features/settings/security-settings';
+import { PreferenceSettings } from '../features/settings/preference-settings';
+import { AccountSettings } from '../features/settings/account-settings';
+import { usePreferenceSync } from '../features/settings/preference-sync';
 import { Dashboard, DocumentLibrary } from '../features/documents/document-pages';
 import { ConversationsEntry, DocumentDetailRoute } from '../features/documents/document-detail';
 const DocumentWorkspace = lazy(async () => ({
@@ -41,6 +47,7 @@ function MissingPage() {
 }
 
 export function AppRoutes() {
+  usePreferenceSync();
   const snapshot = useSyncExternalStore(sessionStore.subscribe, sessionStore.getSnapshot);
   useEffect(() => {
     void sessionStore.refresh();
@@ -78,6 +85,12 @@ export function AppRoutes() {
           />
           <Route path="components" element={<Showcase />} />
           <Route element={<RequireSession />}>
+            <Route path="settings" element={<SettingsLayout />}>
+              <Route index element={<ProfileSettings />} />
+              <Route path="security" element={<SecuritySettings />} />
+              <Route path="preferences" element={<PreferenceSettings />} />
+              <Route path="account" element={<AccountSettings />} />
+            </Route>
             <Route path="workspace" element={<Dashboard />} />
             <Route path="documents" element={<DocumentLibrary />} />
             <Route path="documents/:id" element={<DocumentDetailRoute />} />

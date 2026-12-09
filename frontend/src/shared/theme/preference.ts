@@ -16,10 +16,16 @@ function readTheme(): Theme {
 }
 
 let current = readTheme();
+let accountTheme: Theme | null = null;
+
+function effectiveTheme() {
+  return accountTheme ?? current;
+}
 
 function applyTheme() {
+  const selected = effectiveTheme();
   document.documentElement.dataset.theme =
-    current === 'system' ? (media.matches ? 'dark' : 'light') : current;
+    selected === 'system' ? (media.matches ? 'dark' : 'light') : selected;
 }
 
 applyTheme();
@@ -43,6 +49,12 @@ export function setTheme(next: Theme) {
   listeners.forEach((listener) => listener());
 }
 
+export function setAccountTheme(next: Theme | null) {
+  accountTheme = next;
+  applyTheme();
+  listeners.forEach((listener) => listener());
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => {
@@ -51,5 +63,5 @@ function subscribe(listener: () => void) {
 }
 
 export function useTheme() {
-  return useSyncExternalStore(subscribe, () => current);
+  return useSyncExternalStore(subscribe, effectiveTheme);
 }

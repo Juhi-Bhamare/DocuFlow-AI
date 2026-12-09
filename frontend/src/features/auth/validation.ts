@@ -22,7 +22,7 @@ export function redirectAfterLogin(state: unknown) {
     state !== null &&
     'from' in state &&
     typeof state.from === 'string' &&
-    /^(?:\/workspace|\/conversations|\/documents(?:\/[a-f0-9-]{36}(?:\/workspace)?)?)$/i.test(
+    /^(?:\/workspace|\/conversations|\/settings(?:\/(?:security|preferences|account))?|\/documents(?:\/[a-f0-9-]{36}(?:\/workspace)?)?)$/i.test(
       state.from,
     )
   )

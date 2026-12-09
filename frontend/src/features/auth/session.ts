@@ -136,6 +136,16 @@ export function createSessionStore() {
 
   async function authenticatedRequest(path: string, options?: Parameters<typeof apiRequest>[1]) {
     const signal = options?.signal;
+    const owner = session?.user_id;
+    const rejectAccountChange = () => {
+      if (owner && session && owner !== session.user_id) {
+        throw new ApiError(
+          'The active account changed. Open the page again to continue.',
+          401,
+          'session_changed',
+        );
+      }
+    };
     signal?.throwIfAborted();
     if (!session || Date.parse(session.access_expires_at) <= Date.now() + 5_000) {
       const pending = refresh();
@@ -157,6 +167,7 @@ export function createSessionStore() {
       }
     }
     signal?.throwIfAborted();
+    rejectAccountChange();
     if (!session) {
       const unavailable = snapshot.status === 'unavailable';
       throw new ApiError(
@@ -173,6 +184,7 @@ export function createSessionStore() {
       // Restore the session, but only replay safe requests.
       if (session?.access_token === token) await refresh();
       signal?.throwIfAborted();
+      rejectAccountChange();
       if (!session || !['GET', 'HEAD'].includes(options?.method?.toUpperCase() ?? 'GET'))
         throw error;
       return apiRequest(path, { ...options, accessToken: session.access_token });

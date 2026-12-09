@@ -89,3 +89,13 @@ The document tests also need local Ollama with Qwen3 and BGE-M3 and
 Tesseract with English language data. They cover English OCR, account isolation,
 parallel uploads, PDF rendering and live streaming with saved citations. Pass
 `--match "authenticated PDF"` to run the workspace scenario on its own.
+
+Account settings are available at `/settings`. Theme and AI answer language
+preferences are saved to the account. The interface remains in English.
+Changes to email, mobile number, or password end existing sessions.
+
+Run account settings browser tests with local PostgreSQL and Mailpit running:
+
+```powershell
+.\.venv\Scripts\python.exe -B -m scripts.run_frontend_auth_tests --settings --match "live settings"
+```

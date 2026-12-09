@@ -1,6 +1,35 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createSessionStore } from './session';
 
+it('does not send an account mutation after refresh switches the signed-in user', async () => {
+  const current = new Date(Date.now() + 300_000).toISOString();
+  function credential(user_id: string, access_expires_at: string) {
+    return Response.json({
+      user_id,
+      session_id: 'synthetic-session',
+      access_token: 'a'.repeat(64),
+      token_type: 'bearer',
+      access_expires_at,
+      session_expires_at: current,
+      remember_me: false,
+    });
+  }
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(credential('first', new Date(Date.now() - 1000).toISOString()))
+    .mockResolvedValueOnce(credential('second', current));
+  vi.stubGlobal('fetch', fetch);
+  const store = createSessionStore();
+  await store.login('fixture@example.com', 'synthetic-password', false);
+  await expect(
+    store.authenticatedRequest('/api/v1/auth/preferences', { method: 'PUT' }),
+  ).rejects.toMatchObject({ code: 'session_changed' });
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+    '/api/v1/auth/login',
+    '/api/v1/auth/refresh',
+  ]);
+});
+
 afterEach(() => vi.unstubAllGlobals());
 
 it('deduplicates refreshes and keeps the access token out of subscribed state', async () => {
