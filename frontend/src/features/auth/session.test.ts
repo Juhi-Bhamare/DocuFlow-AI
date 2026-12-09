@@ -1,0 +1,69 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { createSessionStore } from './session';
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('deduplicates refreshes and keeps the access token out of subscribed state', async () => {
+  const token = 'a'.repeat(64);
+  const future = new Date(Date.now() + 300_000).toISOString();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        user_id: 'synthetic-user',
+        session_id: 'synthetic-session',
+        access_token: token,
+        token_type: 'bearer',
+        access_expires_at: future,
+        session_expires_at: future,
+        remember_me: false,
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({}));
+  vi.stubGlobal('fetch', fetch);
+  const store = createSessionStore();
+  await Promise.all([store.refresh(), store.refresh()]);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(store.getSnapshot()).toEqual({
+    status: 'authenticated',
+    session: { userId: 'synthetic-user', expiresAt: future },
+  });
+  await store.authenticatedRequest('/api/v1/auth/me');
+  expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).get('Authorization')).toBe(
+    `Bearer ${token}`,
+  );
+});
+
+it('makes a rejected refresh anonymous', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })));
+  const store = createSessionStore();
+  await store.refresh();
+  expect(store.getSnapshot()).toEqual({ status: 'anonymous' });
+});
+
+it('keeps an unavailable service distinct from an anonymous session', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+  const store = createSessionStore();
+  await store.refresh();
+  expect(store.getSnapshot()).toEqual({ status: 'unavailable' });
+});
+
+it('cancels a waiting caller without cancelling the shared refresh', async () => {
+  let respond!: (response: Response) => void;
+  const network = new Promise<Response>((resolve) => {
+    respond = resolve;
+  });
+  const fetch = vi.fn().mockReturnValue(network);
+  vi.stubGlobal('fetch', fetch);
+  const store = createSessionStore();
+  const controller = new AbortController();
+  const request = store.authenticatedRequest('/api/v1/auth/me', { signal: controller.signal });
+  const pending = store.refresh();
+  controller.abort();
+  await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+  expect(store.getSnapshot()).toEqual({ status: 'checking' });
+  respond(new Response(null, { status: 401 }));
+  await pending;
+  expect(store.getSnapshot()).toEqual({ status: 'anonymous' });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

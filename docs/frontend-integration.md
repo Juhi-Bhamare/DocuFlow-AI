@@ -7,8 +7,8 @@ browser origin.
 
 ## Development proxy
 
-When the frontend is scaffolded, use this Vite server configuration with the
-backend listening on loopback. Preserve the incoming Host and Origin so the
+The frontend uses this Vite server configuration with the backend listening
+on loopback. Preserve the incoming Host and Origin so the
 backend can validate same-origin requests. Browser authentication currently
 accepts loopback hosts only. Production deployment needs a separate review
 of trusted hosts and HTTPS proxy handling. The eventual edge should serve the
@@ -101,5 +101,7 @@ non-streaming failures use an `error` object with `code` and `message`.
 The backend suite exercises cookies, Origin rejection and authenticated PDF
 downloads through a host-preserving loopback proxy. It checks incremental
 SSE and disconnect handling over a real HTTP connection, plus live Ollama
-generation and citation persistence. Run the same workflows through the
-Vite proxy in a browser once the frontend is scaffolded.
+generation and citation persistence. The frontend browser suite checks
+readiness and anonymous session handling through the actual Vite proxy.
+Full sign-in and authenticated document streaming are planned for later
+frontend batches.

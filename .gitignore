@@ -23,6 +23,11 @@ secrets/
 node_modules/
 dist/
 build/
+frontend/.tooling/
+frontend/playwright-report/
+frontend/test-results/
+frontend/coverage/
+*.tsbuildinfo
 
 # AI model weights
 models/

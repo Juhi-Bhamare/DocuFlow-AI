@@ -1,0 +1,100 @@
+import * as Dialog from '@radix-ui/react-dialog';
+import { Files, LayoutGrid, Layers3, LockKeyhole, Menu, ShieldCheck, X } from 'lucide-react';
+import { useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { ThemeMenu } from '../shared/theme/theme-menu';
+import { Button } from '../shared/ui/primitives';
+
+const navigation = [
+  { to: '/', label: 'Overview', Icon: LayoutGrid },
+  { to: '/components', label: 'Components', Icon: Layers3 },
+  { to: '/workspace', label: 'Session access', Icon: LockKeyhole },
+];
+
+function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <>
+      <Link className="brand" to="/" onClick={onNavigate}>
+        <span className="brand-icon">
+          <Files size={21} aria-hidden="true" />
+        </span>
+        <span>
+          DocuFlow <strong>AI</strong>
+          <small>Document intelligence</small>
+        </span>
+      </Link>
+      <nav aria-label="Main navigation" className="navigation">
+        <p>Workspace</p>
+        {navigation.map(({ to, label, Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end
+            onClick={onNavigate}
+            className={({ isActive }) => (isActive ? 'selected' : '')}
+          >
+            <Icon size={18} aria-hidden="true" />
+            {label}
+          </NavLink>
+        ))}
+      </nav>
+      <div className="sidebar-footer">
+        <ShieldCheck size={17} aria-hidden="true" />
+        <span>Local-first workspace</span>
+      </div>
+    </>
+  );
+}
+
+export function Shell() {
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const { pathname } = useLocation();
+  const section = navigation.find((item) => item.to === pathname)?.label ?? 'Account';
+  return (
+    <div className="shell">
+      <a href="#main-content" className="skip-link">
+        Skip to content
+      </a>
+      <aside className="desktop-sidebar">
+        <Sidebar />
+      </aside>
+      <div className="shell-body">
+        <header className="topbar">
+          <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
+            <Dialog.Trigger asChild>
+              <Button
+                variant="ghost"
+                className="icon-button mobile-nav"
+                aria-label="Open navigation"
+              >
+                <Menu size={21} aria-hidden="true" />
+              </Button>
+            </Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Overlay className="overlay" />
+              <Dialog.Content className="drawer" aria-describedby={undefined}>
+                <Dialog.Title className="sr-only">Workspace navigation</Dialog.Title>
+                <Sidebar onNavigate={() => setDrawerOpen(false)} />
+                <Dialog.Close
+                  className="button button--ghost icon-button modal-close"
+                  aria-label="Close navigation"
+                >
+                  <X size={18} aria-hidden="true" />
+                </Dialog.Close>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+          <div className="breadcrumbs">
+            <span>Workspace</span>
+            <span aria-hidden="true">/</span>
+            <strong>{section}</strong>
+          </div>
+          <ThemeMenu />
+        </header>
+        <main id="main-content" tabIndex={-1}>
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}

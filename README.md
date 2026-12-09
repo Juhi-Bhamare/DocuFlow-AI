@@ -19,7 +19,24 @@ generation and deterministic business validation.
 
 The backend supports account and session management, PDF upload and processing,
 private downloads, page-aware indexing, cited answers, and persistent document
-conversations with server-sent events. The React frontend is the next phase.
+conversations with server-sent events. The frontend foundation includes a
+responsive workspace shell, theme controls, a component library and a local
+backend status check.
+
+## Run the frontend locally
+
+Start the backend in one terminal with the command below. In a second terminal,
+use Node.js 24 LTS and npm from the repository root.
+
+```powershell
+cd frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open `http://127.0.0.1:5173`. Vite forwards `/api/v1` to the local backend
+and preserves the browser origin. See [Frontend development](frontend/README.md)
+for checks and project structure.
 
 ## Run the backend locally
 
@@ -90,7 +107,7 @@ through intelligent document processing and automation.
 |---|---|
 | Programming Language | Python 3.11 |
 | Backend | FastAPI |
-| Frontend roadmap | React, TypeScript, Vite, Tailwind CSS and Lucide |
+| Frontend | React, TypeScript, Vite, Tailwind CSS, React Router and Lucide |
 | Database | PostgreSQL |
 | ORM | SQLAlchemy |
 | Local AI Inference | Ollama |
