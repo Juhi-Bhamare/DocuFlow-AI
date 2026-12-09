@@ -22,5 +22,5 @@ export function RequireSession() {
   }
   if (session.status === 'anonymous')
     return <Navigate to="/sign-in" replace state={{ from: location.pathname }} />;
-  return <Outlet />;
+  return <Outlet key={session.status === 'authenticated' ? session.session.userId : undefined} />;
 }

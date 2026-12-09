@@ -18,6 +18,7 @@ type RequestOptions = Omit<RequestInit, 'credentials' | 'redirect' | 'body'> & {
   body?: BodyInit;
   json?: unknown;
   accessToken?: string;
+  transport?: (path: string, init: RequestInit) => Promise<Response>;
 };
 
 export async function apiRequest(path: string, options: RequestOptions = {}): Promise<Response> {
@@ -32,7 +33,7 @@ export async function apiRequest(path: string, options: RequestOptions = {}): Pr
   ) {
     throw new TypeError('Expected a relative DocuFlow API path.');
   }
-  const { json, accessToken, body, ...init } = options;
+  const { json, accessToken, body, transport = fetch, ...init } = options;
   const headers = new Headers(init.headers);
   headers.delete('Authorization');
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
@@ -40,7 +41,7 @@ export async function apiRequest(path: string, options: RequestOptions = {}): Pr
 
   let response: Response;
   try {
-    response = await fetch(url.pathname + url.search, {
+    response = await transport(url.pathname + url.search, {
       ...init,
       headers,
       body: json === undefined ? body : JSON.stringify(json),

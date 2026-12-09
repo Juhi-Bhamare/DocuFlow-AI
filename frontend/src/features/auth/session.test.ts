@@ -46,6 +46,35 @@ it('makes a rejected refresh anonymous', async () => {
   expect(store.getSnapshot()).toEqual({ status: 'anonymous' });
 });
 
+it('refreshes an expired credential before attempting to fetch a private document', async () => {
+  const expired = new Date(Date.now() - 1000).toISOString();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        user_id: 'synthetic-user',
+        session_id: 'synthetic-session',
+        access_token: 'a'.repeat(64),
+        token_type: 'bearer',
+        access_expires_at: expired,
+        session_expires_at: expired,
+        remember_me: false,
+      }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 401 }));
+  vi.stubGlobal('fetch', fetch);
+  const store = createSessionStore();
+  await store.login('fixture@example.com', 'synthetic-password', false);
+  await expect(store.authenticatedRequest('/api/v1/documents')).rejects.toMatchObject({
+    status: 401,
+  });
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+    '/api/v1/auth/login',
+    '/api/v1/auth/refresh',
+  ]);
+  expect(store.getSnapshot()).toEqual({ status: 'anonymous' });
+});
+
 it('keeps an unavailable service distinct from an anonymous session', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
   const store = createSessionStore();

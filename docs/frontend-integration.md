@@ -74,6 +74,19 @@ supplies a filename in `Content-Disposition`. Avoid putting the access token
 in a download URL. Keep document content and auth material out of telemetry
 and persistent browser storage.
 
+The upload endpoint accepts one PDF up to 10 MiB. The library sends one
+request per selected file in sequence and tracks transfer progress separately. Cancel
+stops the browser transfer. Refresh the library if the server may already
+have accepted a cancelled upload. Library search and filters apply to the
+full set of paginated document metadata visible to the current account.
+
+Processing accepts `language=eng` (default) or `language=eng%2Bhin%2Bmar`.
+The combined option requires the corresponding local Tesseract data.
+A failed attempt can leave the document uploaded and retryable, with the
+failure recorded in processing history. Indexing is a separate action.
+Documents marked unsupported for structured extraction can still be indexed
+when extracted text exists. Deleting a document also deletes its conversations.
+
 ## Streaming chat
 
 Use `fetch` for the authenticated `POST`, check HTTP status and

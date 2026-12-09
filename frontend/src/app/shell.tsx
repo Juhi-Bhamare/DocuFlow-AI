@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { Files, LayoutGrid, Layers3, LockKeyhole, Menu, ShieldCheck, X } from 'lucide-react';
+import { Files, LayoutGrid, Layers3, Menu, MessagesSquare, ShieldCheck, X } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { sessionStore } from '../features/auth/session';
@@ -9,8 +9,10 @@ import { Button } from '../shared/ui/primitives';
 
 const navigation = [
   { to: '/', label: 'Overview', Icon: LayoutGrid },
+  { to: '/workspace', label: 'Dashboard', Icon: LayoutGrid },
+  { to: '/documents', label: 'Documents', Icon: Files },
+  { to: '/conversations', label: 'Conversations', Icon: MessagesSquare },
   { to: '/components', label: 'Components', Icon: Layers3 },
-  { to: '/workspace', label: 'Session access', Icon: LockKeyhole },
 ];
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
@@ -31,7 +33,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <NavLink
             key={to}
             to={to}
-            end
+            end={to !== '/documents'}
             onClick={onNavigate}
             className={({ isActive }) => (isActive ? 'selected' : '')}
           >
@@ -54,7 +56,10 @@ export function Shell() {
   const navigate = useNavigate();
   const session = useSyncExternalStore(sessionStore.subscribe, sessionStore.getSnapshot);
   const logout = useAuthAction();
-  const section = navigation.find((item) => item.to === pathname)?.label ?? 'Account';
+  const section =
+    navigation.find(
+      (item) => item.to === pathname || (item.to !== '/' && pathname.startsWith(item.to + '/')),
+    )?.label ?? 'Account';
   return (
     <div className="shell">
       <a href="#main-content" className="skip-link">

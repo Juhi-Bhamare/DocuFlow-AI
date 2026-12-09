@@ -1,6 +1,7 @@
 """Run the browser auth suite with real loopback delivery and synthetic fixtures."""
 
 from contextlib import ExitStack
+from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -21,14 +22,15 @@ import time
 from sqlalchemy import delete, select
 import uvicorn
 
-from backend.app.db.model_registry import PendingRegistration, User
+from backend.app.db.model_registry import Document, PendingRegistration, User
 from backend.app.main import create_app
 from backend.app.services import rate_limit_service
 from backend.app.services.database_connection import DatabaseConnection
 from backend.app.services.email_delivery_service import EmailDeliveryService
 from backend.app.services.file_storage import FileStorageService
+from backend.app.services.password_service import PasswordService
 from backend.app.services.sms_delivery_service import LocalSMSDeliveryService
-from scripts.run_backend_regressions import clean_rate_limits, verify_delivery, verify_local_configuration
+from scripts.run_backend_regressions import clean_rate_limits, verify_ai, verify_delivery, verify_local_configuration
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend"
@@ -54,6 +56,8 @@ def cleanup_identity(email, phone):
             session.execute(delete(PendingRegistration).where(
                 PendingRegistration.email == email, PendingRegistration.phone_number == phone,
             ))
+            owner = select(User.id).where(User.email == email, User.phone_number == phone)
+            session.execute(delete(Document).where(Document.user_id.in_(owner)))
             session.execute(delete(User).where(User.email == email, User.phone_number == phone))
     finally:
         database.dispose()
@@ -86,10 +90,41 @@ def wait_for_free_ports():
                 raise RuntimeError(f"Stop the application listening on port {port} first.") from None
 
 
-def run():
+def seed_document_accounts(stack):
+    database = DatabaseConnection()
+    accounts = []
+    try:
+        with database.transaction() as session:
+            for label in ("Library Owner", "Separate Reader"):
+                email = f"docuflow.browser.{uuid4().hex}@example.com"
+                phone = f"+919{secrets.randbelow(10**9):09d}"
+                password = f"Test-{uuid4()}"
+                for model in (User, PendingRegistration):
+                    if session.scalar(select(model.id).where(
+                        (model.email == email) | (model.phone_number == phone),
+                    ).limit(1)) is not None:
+                        raise RuntimeError("Synthetic fixture is already in use.")
+                now = datetime.now(timezone.utc)
+                session.add(User(full_name=label, email=email, phone_number=phone,
+                                 email_verified_at=now, phone_verified_at=now, is_active=True,
+                                 password_hash=PasswordService().hash_password(password)))
+                accounts.append({"email": email, "phone": phone, "password": password})
+        for account in accounts:
+            stack.callback(cleanup_identity, account["email"], account["phone"])
+        return accounts
+    finally:
+        database.dispose()
+
+
+def run(documents=False):
     verify_local_configuration()
     verify_delivery()
     wait_for_free_ports()
+    if documents:
+        tesseract = Path(os.environ.get("ProgramFiles", "")) / "Tesseract-OCR" / "tesseract.exe"
+        if not shutil.which("tesseract") and tesseract.is_file():
+            os.environ["PATH"] = str(tesseract.parent) + os.pathsep + os.environ.get("PATH", "")
+        verify_ai(os.environ)
     portable = FRONTEND / ".tooling" / "node-v24.24.0-win-x64" / "node.exe"
     node = shutil.which("node") or (str(portable) if portable.is_file() else None)
     if not node:
@@ -113,6 +148,12 @@ def run():
         inbox = Path(directory)
         (inbox / "identity.json").write_text(json.dumps({"email": email, "phone": phone}), encoding="utf-8")
         stack.callback(cleanup_identity, email, phone)
+        browser_env = dict(os.environ, DOCUFLOW_AUTH_FIXTURE=str(inbox),
+                           DOCUFLOW_BROWSER_CHANNEL=os.environ.get("DOCUFLOW_BROWSER_CHANNEL", "msedge"))
+        if documents:
+            fixture = inbox / "document-accounts.json"
+            fixture.write_text(json.dumps(seed_document_accounts(stack)), encoding="utf-8")
+            browser_env["DOCUFLOW_DOCUMENT_FIXTURE"] = str(fixture)
         namespace = f"docuflow-browser-{uuid4().hex}"
         stack.enter_context(patch.object(rate_limit_service, "RATE_LIMIT_CONTEXT", namespace))
         buckets = set()
@@ -157,9 +198,8 @@ def run():
         result = subprocess.run(
             [node, "node_modules/@playwright/test/cli.js", "test", "--workers=1"],
             cwd=FRONTEND, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            env=dict(os.environ, DOCUFLOW_AUTH_FIXTURE=str(inbox),
-                     DOCUFLOW_BROWSER_CHANNEL=os.environ.get("DOCUFLOW_BROWSER_CHANNEL", "msedge")),
-            timeout=180,
+            env=browser_env,
+            timeout=360 if documents else 180,
         )
         output = result.stdout + result.stderr
         for purpose in ("registration", "sms", "password_reset"):
@@ -171,5 +211,9 @@ def run():
 
 
 if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--documents", action="store_true", help="Include live document processing and indexing.")
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
-    raise SystemExit(run())
+    raise SystemExit(run(documents=parser.parse_args().documents))

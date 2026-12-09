@@ -1,6 +1,6 @@
-import { FileQuestion, ShieldCheck } from 'lucide-react';
+import { FileQuestion } from 'lucide-react';
 import { useEffect, useSyncExternalStore } from 'react';
-import { BrowserRouter, Link, Route, Routes } from 'react-router';
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
 import { Overview } from '../features/overview/overview';
 import { Showcase } from '../features/showcase/showcase';
 import { RequireSession } from '../features/auth/require-session';
@@ -10,14 +10,15 @@ import { Recovery } from '../features/auth/recovery';
 import { sessionStore } from '../features/auth/session';
 import { Card, State } from '../shared/ui/primitives';
 import { Shell } from './shell';
+import { Dashboard, DocumentLibrary } from '../features/documents/document-pages';
+import {
+  ConversationsEntry,
+  DocumentDetailRoute,
+  DocumentWorkspace,
+} from '../features/documents/document-detail';
 
-function InfoPage({ kind }: { kind: 'workspace' | 'missing' }) {
-  const title = kind === 'workspace' ? 'Session access' : 'Page not found';
-  const Icon = kind === 'workspace' ? ShieldCheck : FileQuestion;
-  const detail =
-    kind === 'workspace'
-      ? 'Your session was verified. Document workspace features will appear here in a later batch.'
-      : 'This address does not match a page in DocuFlow AI.';
+function MissingPage() {
+  const title = 'Page not found';
   return (
     <div className="page">
       <div className="page-heading">
@@ -25,15 +26,15 @@ function InfoPage({ kind }: { kind: 'workspace' | 'missing' }) {
       </div>
       <Card className="info-card">
         <State
-          icon={<Icon size={24} />}
-          title={kind === 'workspace' ? 'Session verified' : title}
+          icon={<FileQuestion size={24} />}
+          title={title}
           action={
             <Link to="/" className="button button--secondary">
               Back to overview
             </Link>
           }
         >
-          {detail}
+          This address does not match a page in DocuFlow AI.
         </State>
       </Card>
     </div>
@@ -66,12 +67,25 @@ export function AppRoutes() {
         <Route path="register" element={<Registration />} />
         <Route path="forgot-password" element={<Recovery />} />
         <Route element={<Shell />}>
-          <Route index element={<Overview />} />
+          <Route
+            index
+            element={
+              snapshot.status === 'authenticated' ? (
+                <Navigate to="/workspace" replace />
+              ) : (
+                <Overview />
+              )
+            }
+          />
           <Route path="components" element={<Showcase />} />
           <Route element={<RequireSession />}>
-            <Route path="workspace" element={<InfoPage kind="workspace" />} />
+            <Route path="workspace" element={<Dashboard />} />
+            <Route path="documents" element={<DocumentLibrary />} />
+            <Route path="documents/:id" element={<DocumentDetailRoute />} />
+            <Route path="documents/:id/workspace" element={<DocumentWorkspace />} />
+            <Route path="conversations" element={<ConversationsEntry />} />
           </Route>
-          <Route path="*" element={<InfoPage kind="missing" />} />
+          <Route path="*" element={<MissingPage />} />
         </Route>
       </Routes>
     </BrowserRouter>

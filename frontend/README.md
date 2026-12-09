@@ -55,8 +55,11 @@ tab and uses Web Locks where available to serialize cookie rotation across
 tabs. Only theme preference is persisted.
 
 The public routes include the overview, component library, sign-in,
-registration and password recovery. Session access exercises the protected
-route guard. Document actions and chat UI are reserved for later batches.
+registration and password recovery. The protected dashboard at `/workspace`
+shows account-specific statistics and recent documents. Use `/documents`
+to upload, search, process, index, download or delete your PDFs. The document
+workspace shows existing conversations. PDF viewing and chat controls are
+reserved for later batches.
 
 ## Live authentication regression
 
@@ -72,3 +75,13 @@ SMS delivery services, and removes its synthetic account and rate-limit
 buckets when finished. Local Mailpit retains the synthetic delivery messages.
 Use the installed Microsoft Edge or set `DOCUFLOW_BROWSER_CHANNEL` to an
 empty value to use an installed Playwright Chromium.
+
+For the full browser regression including document management, run:
+
+```powershell
+.\.venv\Scripts\python.exe -B -m scripts.run_frontend_auth_tests --documents
+```
+
+The document tests also need local Ollama with Qwen3 and BGE-M3 and
+Tesseract with English language data. They cover English OCR, account isolation,
+file validation and live document operations.

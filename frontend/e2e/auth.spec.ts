@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+﻿import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
@@ -86,7 +86,7 @@ test('live account lifecycle through the Vite proxy', async ({ page, context, re
   }
 
   await signIn(password, true);
-  await expect(page.getByRole('heading', { name: 'Session verified' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome, Synthetic' })).toBeVisible();
   const remembered = await cookie();
   expect(
     Boolean(
@@ -97,7 +97,7 @@ test('live account lifecycle through the Vite proxy', async ({ page, context, re
     ),
   ).toBe(true);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Session verified' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome, Synthetic' })).toBeVisible();
   const rotated = await cookie();
   expect(Boolean(rotated && remembered && rotated.value !== remembered.value)).toBe(true);
   expect(
@@ -123,7 +123,9 @@ test('live account lifecycle through the Vite proxy', async ({ page, context, re
   expect(absent.status()).toBe(200);
   const generic = (await absent.json()).message as string;
   await page.getByRole('link', { name: 'Forgot password?' }).click();
+  await expect(page.getByRole('heading', { name: 'Forgot password?', exact: true })).toBeVisible();
   await page.getByLabel('Email address').fill(account.email);
+  await expect(page.getByLabel('Email address')).toHaveValue(account.email);
   const recoveryResponse = page.waitForResponse((response) =>
     response.url().endsWith('/password/recovery/request'),
   );
@@ -140,7 +142,7 @@ test('live account lifecycle through the Vite proxy', async ({ page, context, re
   await signIn(password, false);
   await expect(page.getByRole('alert')).toHaveText('Check your email and password and try again.');
   await signIn(nextPassword, false);
-  await expect(page.getByRole('heading', { name: 'Session verified' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome, Synthetic' })).toBeVisible();
   expect((await cookie())?.expires).toBe(-1);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/sign-in$/);

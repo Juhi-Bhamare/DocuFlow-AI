@@ -17,11 +17,15 @@ export function verificationCode(data: FormData) {
 }
 
 export function redirectAfterLogin(state: unknown) {
-  // Only the currently supported private route is a valid return destination.
-  return typeof state === 'object' &&
+  if (
+    typeof state === 'object' &&
     state !== null &&
     'from' in state &&
-    state.from === '/workspace'
-    ? state.from
-    : '/workspace';
+    typeof state.from === 'string' &&
+    /^(?:\/workspace|\/conversations|\/documents(?:\/[a-f0-9-]{36}(?:\/workspace)?)?)$/i.test(
+      state.from,
+    )
+  )
+    return state.from;
+  return '/workspace';
 }

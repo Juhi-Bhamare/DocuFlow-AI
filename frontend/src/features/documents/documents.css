@@ -1,0 +1,337 @@
+.document-welcome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding: clamp(1.35rem, 4vw, 2.65rem);
+  background: var(--hero);
+  border: 1px solid var(--hero-border);
+  border-radius: var(--radius);
+  margin-bottom: 1.2rem;
+}
+.document-welcome h1,
+.document-detail-heading h1 {
+  font-size: clamp(1.7rem, 4vw, 2.6rem);
+  overflow-wrap: anywhere;
+}
+.document-welcome p,
+.document-detail-heading p {
+  color: var(--muted);
+  margin-top: 0.55rem;
+}
+.document-welcome .button {
+  flex-shrink: 0;
+}
+.document-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+.document-stats .card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.3rem 0.7rem;
+  align-items: center;
+  padding: 1.1rem;
+}
+.document-stats .tile-icon {
+  grid-row: span 2;
+}
+.document-stats .card p {
+  font-size: 0.88rem;
+}
+.document-stats strong {
+  font-size: 1.5rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.document-section {
+  margin-top: 1.15rem;
+}
+.document-section h2 {
+  margin: 0.25rem 0 0.75rem;
+}
+.document-section-head,
+.document-actions,
+.document-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+.document-section-head {
+  justify-content: space-between;
+  margin-bottom: 0.6rem;
+}
+.document-section-head h2 {
+  margin: 0;
+}
+.document-quick-actions {
+  gap: 1.25rem;
+}
+.upload-drop {
+  display: grid;
+  justify-items: center;
+  gap: 0.65rem;
+  padding: 1.5rem 1rem;
+  border: 1px dashed var(--control-border);
+  background: var(--surface-soft);
+  border-radius: 0.8rem;
+}
+.upload-drop[data-active='true'] {
+  border-color: var(--accent-text);
+  background: var(--accent-wash);
+}
+.upload-drop > p {
+  font-size: 0.875rem;
+}
+.upload-card h2 {
+  margin-top: 0;
+}
+.upload-results,
+.processing-history {
+  list-style: none;
+  padding: 0;
+  margin: 0.65rem 0 0;
+  display: grid;
+}
+.upload-results li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.65rem;
+  padding: 0.8rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.upload-results li:last-child {
+  border-bottom: 0;
+}
+.upload-results li > svg {
+  color: var(--accent-text);
+  margin-top: 0.15rem;
+}
+.upload-results strong,
+.processing-history strong {
+  overflow-wrap: anywhere;
+}
+.upload-results p,
+.processing-history span {
+  font-size: 0.84rem;
+}
+.upload-results progress {
+  width: min(100%, 17rem);
+  accent-color: var(--accent-text);
+  height: 0.55rem;
+}
+.document-filters {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(0, auto) minmax(0, auto) auto;
+  gap: 0.55rem;
+  align-items: center;
+}
+.document-search,
+.document-filters select,
+.document-actions select {
+  border: 1px solid var(--control-border);
+  border-radius: 0.6rem;
+  color: var(--text);
+  background: var(--surface);
+  min-width: 0;
+  min-height: 2.65rem;
+  padding: 0.55rem 0.7rem;
+}
+.document-search {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+}
+.document-search svg {
+  color: var(--muted);
+  flex: none;
+}
+.document-search:focus-within {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.document-search input {
+  width: 100%;
+  min-width: 0;
+  outline: none;
+}
+.document-search input::placeholder {
+  color: var(--muted);
+}
+.document-view-buttons {
+  display: flex;
+  gap: 0.25rem;
+}
+.document-view-buttons [aria-pressed='true'] {
+  background: var(--accent-wash);
+  color: var(--accent-text);
+}
+.document-count {
+  font-size: 0.84rem;
+  margin: 0.85rem 0 0.4rem !important;
+}
+.document-collection {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.document-collection--list li + li {
+  border-top: 1px solid var(--border);
+}
+.document-collection--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.6rem;
+}
+.document-tile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.7rem;
+  align-items: center;
+  padding: 0.8rem 0.55rem;
+  border-radius: 0.65rem;
+}
+.document-tile:hover {
+  background: var(--surface-soft);
+}
+.document-collection--grid .document-tile {
+  border: 1px solid var(--border);
+  padding: 0.85rem;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.document-collection--grid .doc-status {
+  grid-column: 1/-1;
+  justify-self: start;
+}
+.document-tile-title {
+  min-width: 0;
+  display: grid;
+  gap: 0.15rem;
+  overflow-wrap: anywhere;
+}
+.document-tile-title > span {
+  color: var(--muted);
+  font-size: 0.83rem;
+}
+.doc-status {
+  white-space: normal;
+  width: fit-content;
+}
+.doc-status--processed {
+  color: var(--ok-text);
+  background: var(--ok-bg);
+}
+.doc-status--review_required,
+.doc-status--unsupported {
+  color: var(--warning-text);
+  background: var(--warning-bg);
+}
+.doc-status--failed,
+.document-error,
+.danger-button {
+  color: var(--danger) !important;
+}
+.doc-status--processing {
+  color: var(--accent-text);
+  background: var(--accent-wash);
+}
+.document-error {
+  padding: 0.4rem 0;
+}
+.document-detail-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  align-items: center;
+  margin: 0.65rem 0 1rem;
+}
+.document-detail-heading > div:nth-child(2) {
+  min-width: 0;
+}
+.document-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.document-section > .tile-icon {
+  margin-bottom: 0.6rem;
+}
+.detail-data {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.65rem;
+  margin: 0.85rem 0;
+}
+.detail-data div {
+  background: var(--surface-soft);
+  border-radius: 0.55rem;
+  padding: 0.55rem 0.65rem;
+  overflow-wrap: anywhere;
+}
+.detail-data dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.detail-data dd {
+  font-weight: 600;
+  margin: 0.2rem 0 0;
+}
+.document-actions label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.87rem;
+}
+.document-detail-grid .document-actions {
+  align-items: end;
+  margin-top: 0.8rem;
+}
+.processing-history li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  border-top: 1px solid var(--border);
+  padding: 0.6rem 0;
+  overflow-wrap: anywhere;
+}
+.processing-history span {
+  color: var(--muted);
+}
+.review-reasons {
+  list-style: disc;
+  padding-left: 1.1rem;
+  margin: 0.65rem 0;
+  color: var(--muted);
+}
+.document-delete-name {
+  margin: 0.65rem 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 62rem) {
+  .document-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 42rem) {
+  .document-welcome {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .document-stats {
+    grid-template-columns: 1fr;
+    gap: 0.55rem;
+  }
+  .document-detail-grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .document-tile {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .document-tile .doc-status {
+    grid-column: 2;
+  }
+}
