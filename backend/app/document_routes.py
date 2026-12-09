@@ -6,6 +6,9 @@ from uuid import UUID
 
 from fastapi import (
     APIRouter,
+    Depends,
+    Request,
+    Response,
     File,
     HTTPException,
     Query,
@@ -21,7 +24,10 @@ from .services.api_dependencies import (
     StorageDependency
 )
 
-from .services.development_access import DevelopmentAccount
+from urllib.parse import quote
+from .auth_dependencies import AuthenticatedUserID, AuthServicesDependency, BearerToken
+from .services.auth_browser_security import validate_browser_request
+from .services.document_management import download_document as read_private_pdf, delete_document as remove_private_pdf
 
 from .services.document_upload import (
     DocumentUploadService,
@@ -58,9 +64,14 @@ from .schemas.receipt import ReceiptData
 # 1. DOCUMENT ROUTER
 # ==========================================
 
+def private_response(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+
+
 router = APIRouter(
     prefix="/documents",
-    tags=["Documents"]
+    tags=["Documents"],
+    dependencies=[Depends(private_response)]
 )
 
 
@@ -373,7 +384,7 @@ def validate_uploaded_pdf(file: UploadFile) -> str:
     }
 )
 def upload_document(
-    account_id: DevelopmentAccount,
+    account_id: AuthenticatedUserID,
     database: DatabaseDependency,
     storage: StorageDependency,
     file: Annotated[
@@ -450,7 +461,7 @@ PROCESSING_ERROR_STATUS = {
 )
 def process_document(
     document_id: UUID,
-    account_id: DevelopmentAccount,
+    account_id: AuthenticatedUserID,
     database: DatabaseDependency,
     storage: StorageDependency,
     language: Literal[
@@ -521,7 +532,7 @@ def process_document(
     }
 )
 def list_documents(
-    account_id: DevelopmentAccount,
+    account_id: AuthenticatedUserID,
     session: DatabaseSession,
     limit: Annotated[
         int,
@@ -582,7 +593,7 @@ def list_documents(
 )
 def get_document(
     document_id: UUID,
-    account_id: DevelopmentAccount,
+    account_id: AuthenticatedUserID,
     session: DatabaseSession
 ) -> DocumentMetadataResponse:
 
@@ -622,7 +633,7 @@ def get_document(
 )
 def get_document_financial_data(
     document_id: UUID,
-    account_id: DevelopmentAccount,
+    account_id: AuthenticatedUserID,
     session: DatabaseSession
 ) -> DocumentFinancialResponse:
 
@@ -698,7 +709,7 @@ def get_document_financial_data(
 )
 def get_document_history(
     document_id: UUID,
-    account_id: DevelopmentAccount,
+    account_id: AuthenticatedUserID,
     session: DatabaseSession,
     limit: Annotated[
         int,
@@ -770,3 +781,29 @@ def get_document_history(
         offset=offset,
         returned_count=len(items)
     )
+
+
+class DocumentDeletionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    deleted: bool
+    cleanup_pending: bool
+
+
+@router.get("/{document_id}/download", response_class=Response,
+            responses={200: {"content": {"application/pdf": {}}}})
+def download_pdf(document_id: UUID, access_token: BearerToken,
+                 services: AuthServicesDependency, database: DatabaseDependency,
+                 storage: StorageDependency):
+    data, filename = read_private_pdf(database, storage, services, access_token, document_id)
+    disposition = "attachment; filename=\"document.pdf\"; filename*=UTF-8''" + quote(filename, safe="")
+    return Response(content=data, media_type="application/pdf", headers={
+        "Cache-Control": "no-store", "Content-Disposition": disposition,
+        "X-Content-Type-Options": "nosniff"})
+
+
+@router.delete("/{document_id}", response_model=DocumentDeletionResponse)
+def delete_pdf(document_id: UUID, request: Request, access_token: BearerToken,
+               services: AuthServicesDependency, database: DatabaseDependency,
+               storage: StorageDependency):
+    validate_browser_request(request, require_origin=True)
+    return remove_private_pdf(database, storage, services, access_token, document_id)
