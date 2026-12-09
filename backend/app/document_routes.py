@@ -954,3 +954,23 @@ def ask_conversation(document_id: UUID, conversation_id: UUID, payload: Conversa
                      access_token: BearerToken, services: AuthServicesDependency, database: DatabaseDependency):
     validate_browser_request(request, require_origin=True)
     return chats.ask_chat(database, services, access_token, document_id, conversation_id, payload.question, payload.expected_turn_count, payload.limit)
+
+
+# SSE transport: preflight errors remain ordinary HTTP responses; errors after
+# streaming begins are explicit error events, never successful saved turns.
+from fastapi.responses import StreamingResponse
+from .services.chat_streaming import stream_events, sse_body
+
+
+@router.post('/{document_id}/conversations/{conversation_id}/turns/stream',
+             response_class=StreamingResponse,
+             responses={200: {'content': {'text/event-stream': {}}}})
+def stream_conversation(document_id: UUID, conversation_id: UUID, payload: ConversationQuestion,
+                        request: Request, access_token: BearerToken, services: AuthServicesDependency,
+                        database: DatabaseDependency):
+    validate_browser_request(request, require_origin=True)
+    prepared = chats.prepare_chat(database, services, access_token, document_id, conversation_id, payload.expected_turn_count)
+    events = stream_events(database, services, access_token, document_id, conversation_id,
+                           payload.question, payload.expected_turn_count, payload.limit, prepared)
+    return StreamingResponse(sse_body(events), media_type='text/event-stream',
+        headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff'})

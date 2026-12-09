@@ -71,7 +71,7 @@ def delete_chat(database, services, token, docid, chatid):
     return {'deleted': True}
 
 
-def ask_chat(database, services, token, docid, chatid, question, expected_turn_count, limit):
+def prepare_chat(database, services, token, docid, chatid, expected_turn_count):
     with database.transaction() as session:
         _owned(session, services, token, docid)
         row = _chat(session, docid, chatid)
@@ -80,8 +80,10 @@ def ask_chat(database, services, token, docid, chatid, question, expected_turn_c
         prior = session.scalars(select(ConversationTurn).where(ConversationTurn.conversation_id == chatid).order_by(ConversationTurn.turn_number.desc()).limit(2)).all()
         history = tuple({'question': t.question[-600:], 'answer': t.answer[:900]} for t in reversed(prior))
         snapshot = _snapshot_locked(session, services, token, docid)
-    # No transaction or locks held while Ollama runs.
-    answer = run_rag(database, services, token, docid, question, limit=limit, generate=True, history=history, expected_snapshot=snapshot)
+    return history, snapshot
+
+
+def commit_chat(database, services, token, docid, chatid, question, expected_turn_count, snapshot, answer):
     with database.transaction() as session:
         _owned(session, services, token, docid)
         row = _chat(session, docid, chatid)
@@ -97,3 +99,10 @@ def ask_chat(database, services, token, docid, chatid, question, expected_turn_c
         session.flush(); session.refresh(turn)
         result = _turn(turn)
     return result
+
+
+def ask_chat(database, services, token, docid, chatid, question, expected_turn_count, limit):
+    history, snapshot = prepare_chat(database, services, token, docid, chatid, expected_turn_count)
+    # No transaction or locks held while Ollama runs.
+    answer = run_rag(database, services, token, docid, question, limit=limit, generate=True, history=history, expected_snapshot=snapshot)
+    return commit_chat(database, services, token, docid, chatid, question, expected_turn_count, snapshot, answer)
