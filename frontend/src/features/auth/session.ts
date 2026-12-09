@@ -10,7 +10,12 @@ type SessionResponse = {
   remember_me: boolean;
 };
 
-type PublicSession = { userId: string; expiresAt: string };
+type PublicSession = {
+  userId: string;
+  expiresAt: string;
+  accessExpiresAt: string;
+  rememberMe: boolean;
+};
 
 export type SessionSnapshot =
   | { status: 'checking' | 'anonymous' | 'unavailable' }
@@ -46,6 +51,8 @@ export function createSessionStore() {
   let snapshot: SessionSnapshot = { status: 'checking' };
   let session: SessionResponse | null = null;
   let inFlight: Promise<void> | undefined;
+  let cookieQueue: Promise<unknown> = Promise.resolve();
+  let revision = 0;
   const listeners = new Set<() => void>();
 
   function publish(next: SessionSnapshot) {
@@ -53,26 +60,47 @@ export function createSessionStore() {
     listeners.forEach((listener) => listener());
   }
 
+  function setSession(next: SessionResponse) {
+    session = next;
+    publish({
+      status: 'authenticated',
+      session: {
+        userId: next.user_id,
+        expiresAt: next.session_expires_at,
+        accessExpiresAt: next.access_expires_at,
+        rememberMe: next.remember_me,
+      },
+    });
+  }
+
+  function clear() {
+    revision++;
+    session = null;
+    publish({ status: 'anonymous' });
+  }
+
+  function withCookie<T>(operation: () => Promise<T>) {
+    const request = cookieQueue.then(async () => {
+      const locks = globalThis.navigator?.locks;
+      return locks ? await locks.request('docuflow-session-refresh', operation) : await operation();
+    });
+    cookieQueue = request.catch(() => undefined);
+    return request;
+  }
+
   function refresh() {
     if (inFlight) return inFlight;
-    const rotate = async () => {
-      session = await apiJson('/api/v1/auth/refresh', decodeSession, {
+    const started = revision;
+    inFlight = withCookie(async () => {
+      if (started !== revision) return;
+      const next = await apiJson('/api/v1/auth/refresh', decodeSession, {
         method: 'POST',
         signal: AbortSignal.timeout(10_000),
       });
-      publish({
-        status: 'authenticated',
-        session: { userId: session.user_id, expiresAt: session.session_expires_at },
-      });
-    };
-    // Coordinate cookie rotation across tabs when Web Locks is available.
-    const request = async () => {
-      const locks = globalThis.navigator?.locks;
-      if (locks) await locks.request('docuflow-session-refresh', rotate);
-      else await rotate();
-    };
-    inFlight = request()
+      if (started === revision) setSession(next);
+    })
       .catch((error: unknown) => {
+        if (started !== revision) return;
         session = null;
         publish({
           status: error instanceof ApiError && error.status === 401 ? 'anonymous' : 'unavailable',
@@ -82,6 +110,28 @@ export function createSessionStore() {
         inFlight = undefined;
       });
     return inFlight;
+  }
+
+  function login(email: string, password: string, rememberMe: boolean) {
+    return withCookie(async () => {
+      const next = await apiJson('/api/v1/auth/login', decodeSession, {
+        method: 'POST',
+        signal: AbortSignal.timeout(15000),
+        json: { email, password, remember_me: rememberMe },
+      });
+      revision++;
+      setSession(next);
+    });
+  }
+
+  function logout() {
+    return withCookie(async () => {
+      await apiRequest('/api/v1/auth/logout', {
+        method: 'POST',
+        signal: AbortSignal.timeout(10000),
+      });
+      clear();
+    });
   }
 
   async function authenticatedRequest(path: string, options?: Parameters<typeof apiRequest>[1]) {
@@ -115,12 +165,25 @@ export function createSessionStore() {
         unavailable ? 'session_unavailable' : 'session_required',
       );
     }
-    // Callers decide whether to retry after a 401. A mutation may already have succeeded.
-    return apiRequest(path, { ...options, accessToken: session.access_token });
+    const token = session.access_token;
+    try {
+      return await apiRequest(path, { ...options, accessToken: token });
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) throw error;
+      // Restore the session, but only replay safe requests.
+      if (session?.access_token === token) await refresh();
+      signal?.throwIfAborted();
+      if (!session || !['GET', 'HEAD'].includes(options?.method?.toUpperCase() ?? 'GET'))
+        throw error;
+      return apiRequest(path, { ...options, accessToken: session.access_token });
+    }
   }
 
   return {
     refresh,
+    login,
+    logout,
+    clear,
     authenticatedRequest,
     getSnapshot: () => snapshot,
     subscribe(listener: () => void) {

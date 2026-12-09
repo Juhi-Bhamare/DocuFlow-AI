@@ -98,10 +98,13 @@ non-streaming failures use an `error` object with `code` and `message`.
 
 ## Integration coverage
 
-The backend suite exercises cookies, Origin rejection and authenticated PDF
-downloads through a host-preserving loopback proxy. It checks incremental
-SSE and disconnect handling over a real HTTP connection, plus live Ollama
-generation and citation persistence. The frontend browser suite checks
-readiness and anonymous session handling through the actual Vite proxy.
-Full sign-in and authenticated document streaming are planned for later
-frontend batches.
+The backend suite exercises cookies, Origin rejection and authenticated PDF downloads.
+The frontend browser suite runs registration, email and SMS verification, sign-in,
+Remember Me, session restoration, logout and password recovery through the actual
+Vite proxy. The test harness uses Mailpit, simulated SMS and isolated synthetic
+accounts. See the [frontend test instructions](../frontend/README.md).
+
+Registration codes and reset credentials include server-provided expiration
+timestamps. Recovery code requests return the same message for eligible and
+unknown accounts. That response supplies no expiry timestamp, so the UI shows
+a resend timer and handles expiry when verification fails.

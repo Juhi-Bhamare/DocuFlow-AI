@@ -54,8 +54,21 @@ the HttpOnly refresh cookie. The store shares an in-flight refresh within a
 tab and uses Web Locks where available to serialize cookie rotation across
 tabs. Only theme preference is persisted.
 
-The public routes are the overview and component library. Session access
-exercises the route guard, with an informational screen when a browser lacks
-a valid session. Sign-in forms, document actions and chat UI are reserved
-for later frontend batches. The SSE transport can be exercised independently
-without a document workspace UI.
+The public routes include the overview, component library, sign-in,
+registration and password recovery. Session access exercises the protected
+route guard. Document actions and chat UI are reserved for later batches.
+
+## Live authentication regression
+
+From the repository root, run the command below with PostgreSQL and Mailpit
+running and ports 8000 and 5173 free.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m scripts.run_frontend_auth_tests
+```
+
+The harness starts FastAPI and Vite, uses the existing Mailpit and simulated
+SMS delivery services, and removes its synthetic account and rate-limit
+buckets when finished. Local Mailpit retains the synthetic delivery messages.
+Use the installed Microsoft Edge or set `DOCUFLOW_BROWSER_CHANNEL` to an
+empty value to use an installed Playwright Chromium.

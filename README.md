@@ -20,8 +20,8 @@ generation and deterministic business validation.
 The backend supports account and session management, PDF upload and processing,
 private downloads, page-aware indexing, cited answers, and persistent document
 conversations with server-sent events. The frontend foundation includes a
-responsive workspace shell, theme controls, a component library and a local
-backend status check.
+responsive workspace shell, theme controls, a component library, a local
+backend status check and the account authentication flows.
 
 ## Run the frontend locally
 

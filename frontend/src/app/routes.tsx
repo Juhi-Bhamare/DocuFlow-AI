@@ -1,27 +1,23 @@
-import { FileQuestion, LockKeyhole, ShieldCheck } from 'lucide-react';
-import { useEffect } from 'react';
+import { FileQuestion, ShieldCheck } from 'lucide-react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router';
 import { Overview } from '../features/overview/overview';
 import { Showcase } from '../features/showcase/showcase';
 import { RequireSession } from '../features/auth/require-session';
+import { SignIn } from '../features/auth/sign-in';
+import { Registration } from '../features/auth/registration';
+import { Recovery } from '../features/auth/recovery';
 import { sessionStore } from '../features/auth/session';
 import { Card, State } from '../shared/ui/primitives';
 import { Shell } from './shell';
 
-function InfoPage({ kind }: { kind: 'sign-in' | 'workspace' | 'missing' }) {
-  const title =
-    kind === 'sign-in'
-      ? 'Sign-in required'
-      : kind === 'workspace'
-        ? 'Session access'
-        : 'Page not found';
-  const Icon = kind === 'sign-in' ? LockKeyhole : kind === 'workspace' ? ShieldCheck : FileQuestion;
+function InfoPage({ kind }: { kind: 'workspace' | 'missing' }) {
+  const title = kind === 'workspace' ? 'Session access' : 'Page not found';
+  const Icon = kind === 'workspace' ? ShieldCheck : FileQuestion;
   const detail =
-    kind === 'sign-in'
-      ? 'This browser does not have an active session. The sign-in screen is planned for the authentication batch.'
-      : kind === 'workspace'
-        ? 'Your session was verified. Document workspace features will appear here in a later batch.'
-        : 'This address does not match a page in DocuFlow AI.';
+    kind === 'workspace'
+      ? 'Your session was verified. Document workspace features will appear here in a later batch.'
+      : 'This address does not match a page in DocuFlow AI.';
   return (
     <div className="page">
       <div className="page-heading">
@@ -45,16 +41,33 @@ function InfoPage({ kind }: { kind: 'sign-in' | 'workspace' | 'missing' }) {
 }
 
 export function AppRoutes() {
+  const snapshot = useSyncExternalStore(sessionStore.subscribe, sessionStore.getSnapshot);
   useEffect(() => {
     void sessionStore.refresh();
   }, []);
+  useEffect(() => {
+    if (snapshot.status !== 'authenticated') return;
+    const access = Date.parse(snapshot.session.accessExpiresAt);
+    const expiry = Date.parse(snapshot.session.expiresAt);
+    const due = access < expiry ? access - 5000 : expiry;
+    const timer = window.setTimeout(
+      () => {
+        if (Date.now() >= expiry) sessionStore.clear();
+        else void sessionStore.refresh();
+      },
+      Math.max(1000, due - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [snapshot]);
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="sign-in" element={<SignIn />} />
+        <Route path="register" element={<Registration />} />
+        <Route path="forgot-password" element={<Recovery />} />
         <Route element={<Shell />}>
           <Route index element={<Overview />} />
           <Route path="components" element={<Showcase />} />
-          <Route path="sign-in" element={<InfoPage kind="sign-in" />} />
           <Route element={<RequireSession />}>
             <Route path="workspace" element={<InfoPage kind="workspace" />} />
           </Route>

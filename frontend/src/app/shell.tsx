@@ -1,7 +1,9 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { Files, LayoutGrid, Layers3, LockKeyhole, Menu, ShieldCheck, X } from 'lucide-react';
-import { useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { useState, useSyncExternalStore } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { sessionStore } from '../features/auth/session';
+import { useAuthAction } from '../features/auth/use-auth-action';
 import { ThemeMenu } from '../shared/theme/theme-menu';
 import { Button } from '../shared/ui/primitives';
 
@@ -49,6 +51,9 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 export function Shell() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const session = useSyncExternalStore(sessionStore.subscribe, sessionStore.getSnapshot);
+  const logout = useAuthAction();
   const section = navigation.find((item) => item.to === pathname)?.label ?? 'Account';
   return (
     <div className="shell">
@@ -90,8 +95,32 @@ export function Shell() {
             <strong>{section}</strong>
           </div>
           <ThemeMenu />
+          {session.status === 'authenticated' ? (
+            <Button
+              busy={logout.busy}
+              onClick={() =>
+                void logout.run(async () => {
+                  await sessionStore.logout();
+                  navigate('/sign-in', { replace: true });
+                })
+              }
+            >
+              Sign out
+            </Button>
+          ) : (
+            session.status === 'anonymous' && (
+              <Link to="/sign-in" className="button button--secondary">
+                Sign in
+              </Link>
+            )
+          )}
         </header>
         <main id="main-content" tabIndex={-1}>
+          {logout.error && (
+            <p role="alert" className="shell-auth-error">
+              {logout.error}
+            </p>
+          )}
           <Outlet />
         </main>
       </div>

@@ -26,7 +26,12 @@ it('deduplicates refreshes and keeps the access token out of subscribed state', 
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(store.getSnapshot()).toEqual({
     status: 'authenticated',
-    session: { userId: 'synthetic-user', expiresAt: future },
+    session: {
+      userId: 'synthetic-user',
+      expiresAt: future,
+      accessExpiresAt: future,
+      rememberMe: false,
+    },
   });
   await store.authenticatedRequest('/api/v1/auth/me');
   expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).get('Authorization')).toBe(
@@ -66,4 +71,62 @@ it('cancels a waiting caller without cancelling the shared refresh', async () =>
   await pending;
   expect(store.getSnapshot()).toEqual({ status: 'anonymous' });
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it.each(['GET', 'POST'])(
+  'refreshes an expired access token and only retries safe %s requests',
+  async (method) => {
+    const future = new Date(Date.now() + 300_000).toISOString();
+    function credential(token: string) {
+      return Response.json({
+        user_id: 'synthetic-user',
+        session_id: 'synthetic-session',
+        access_token: token,
+        token_type: 'bearer',
+        access_expires_at: future,
+        session_expires_at: future,
+        remember_me: true,
+      });
+    }
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(credential('a'.repeat(64)))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(credential('b'.repeat(64)))
+      .mockResolvedValueOnce(Response.json({}));
+    vi.stubGlobal('fetch', fetch);
+    const store = createSessionStore();
+    await store.login('fixture@example.com', 'synthetic-password', true);
+    const request = store.authenticatedRequest('/api/v1/auth/me', { method });
+    if (method === 'POST') {
+      await expect(request).rejects.toMatchObject({ status: 401 });
+      expect(fetch).toHaveBeenCalledTimes(3);
+    } else {
+      await expect(request).resolves.toMatchObject({ status: 200 });
+      expect(new Headers(fetch.mock.calls[3]?.[1]?.headers).get('Authorization')).toBe(
+        'Bearer ' + 'b'.repeat(64),
+      );
+    }
+    expect(fetch.mock.calls[2]?.[0]).toBe('/api/v1/auth/refresh');
+  },
+);
+
+it('uses the cookie to revoke a session and only clears state after a successful logout', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ message: 'Logged out successfully.' }));
+  vi.stubGlobal('fetch', fetch);
+  const store = createSessionStore();
+  await expect(store.logout()).rejects.toMatchObject({ status: 503 });
+  expect(store.getSnapshot()).toEqual({ status: 'checking' });
+  await store.logout();
+  expect(fetch).toHaveBeenLastCalledWith(
+    '/api/v1/auth/logout',
+    expect.objectContaining({
+      method: 'POST',
+      credentials: 'same-origin',
+    }),
+  );
+  expect(store.getSnapshot()).toEqual({ status: 'anonymous' });
 });
