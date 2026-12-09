@@ -23,7 +23,7 @@ from backend.app.services.rate_limit_service import (
 
 TABLE = AuthRateLimit.__table__
 
-EXPECTED_REVISION = "d84e7b9a21c3"
+EXPECTED_REVISION = "e91c6b8a207f"
 
 
 class RateLimitConcurrencyTests(unittest.TestCase):

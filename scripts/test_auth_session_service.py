@@ -41,7 +41,7 @@ from backend.app.services.login_credential_service import (
 from backend.app.services.auth_session_service import AuthSessionService
 
 
-EXPECTED_REVISION = "d84e7b9a21c3"
+EXPECTED_REVISION = "e91c6b8a207f"
 
 
 class LiveAuthSessionTests(unittest.TestCase):

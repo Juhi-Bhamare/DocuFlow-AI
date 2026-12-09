@@ -51,6 +51,7 @@ from .password_reset_model import (
 from .auth_rate_limit_model import AuthRateLimit
 from .user_preferences_model import UserPreferences
 from .document_chunk_model import DocumentChunk
+from .conversation_model import DocumentConversation, ConversationTurn
 
 
 # ==========================================
@@ -73,7 +74,9 @@ ALL_MODELS = (
     PasswordResetCredential,
     AuthRateLimit,
     UserPreferences,
-    DocumentChunk
+    DocumentChunk,
+    DocumentConversation,
+    ConversationTurn
 )
 
 # Alembic uses this metadata for migrations.
@@ -85,11 +88,11 @@ target_metadata = Base.metadata
 # 4. EXPECTED DATABASE STRUCTURE
 # ==========================================
 
-EXPECTED_TABLE_COUNT = 16
-EXPECTED_COLUMN_COUNT = 140
-EXPECTED_CONSTRAINT_COUNT = 143
-EXPECTED_FOREIGN_KEY_COUNT = 17
-EXPECTED_INDEX_COUNT = 27
+EXPECTED_TABLE_COUNT = 18
+EXPECTED_COLUMN_COUNT = 153
+EXPECTED_CONSTRAINT_COUNT = 155
+EXPECTED_FOREIGN_KEY_COUNT = 19
+EXPECTED_INDEX_COUNT = 28
 
 EXPECTED_TABLES = {
     "docuflow.users",
@@ -107,7 +110,9 @@ EXPECTED_TABLES = {
     "docuflow.password_reset_credentials",
     "docuflow.auth_rate_limits",
     "docuflow.user_preferences",
-    "docuflow.document_chunks"
+    "docuflow.document_chunks",
+    "docuflow.document_conversations",
+    "docuflow.conversation_turns"
 }
 
 EXPECTED_PARTIAL_UNIQUE_INDEXES = {

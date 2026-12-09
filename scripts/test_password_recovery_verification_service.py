@@ -43,7 +43,7 @@ from backend.app.services.password_recovery_verification_service import (
 )
 
 
-EXPECTED_REVISION = "d84e7b9a21c3"
+EXPECTED_REVISION = "e91c6b8a207f"
 
 
 class LiveRecoveryVerificationTests(unittest.TestCase):

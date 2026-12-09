@@ -878,3 +878,79 @@ def ask_document(document_id: UUID, payload: DocumentQuestionRequest, request: R
                  access_token: BearerToken, services: AuthServicesDependency, database: DatabaseDependency):
     validate_browser_request(request, require_origin=True)
     return run_rag(database, services, access_token, document_id, payload.question, limit=payload.limit, generate=True)
+
+
+# Document-scoped conversation history; owner is inherited from the document.
+from .services import document_conversations as chats
+
+
+class ConversationTitle(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    title: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=120)]
+
+
+class ConversationQuestion(DocumentQuestionRequest):
+    expected_turn_count: Annotated[int, Field(strict=True, ge=0, le=99)]
+
+
+class ConversationSummary(BaseModel):
+    id: UUID
+    document_id: UUID
+    title: str
+    turn_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class ConversationTurnResponse(BaseModel):
+    turn_number: int
+    question: str
+    answer: str
+    status: Literal['answered', 'insufficient']
+    sources: list[RetrievedSource]
+    created_at: datetime
+
+
+class ConversationDetail(ConversationSummary):
+    turns: list[ConversationTurnResponse]
+    offset: int
+
+
+@router.post('/{document_id}/conversations', response_model=ConversationSummary, status_code=201)
+def create_conversation(document_id: UUID, payload: ConversationTitle, request: Request, access_token: BearerToken,
+                        services: AuthServicesDependency, database: DatabaseDependency):
+    validate_browser_request(request, require_origin=True)
+    return chats.create_chat(database, services, access_token, document_id, payload.title)
+
+
+@router.get('/{document_id}/conversations', response_model=list[ConversationSummary])
+def list_conversations(document_id: UUID, access_token: BearerToken, services: AuthServicesDependency, database: DatabaseDependency):
+    return chats.list_chats(database, services, access_token, document_id)
+
+
+@router.get('/{document_id}/conversations/{conversation_id}', response_model=ConversationDetail)
+def get_conversation(document_id: UUID, conversation_id: UUID, access_token: BearerToken, services: AuthServicesDependency,
+                     database: DatabaseDependency, offset: Annotated[int, Query(ge=0, le=100)] = 0,
+                     limit: Annotated[int, Query(ge=1, le=50)] = 50):
+    return chats.read_chat(database, services, access_token, document_id, conversation_id, offset, limit)
+
+
+@router.patch('/{document_id}/conversations/{conversation_id}', response_model=ConversationSummary)
+def rename_conversation(document_id: UUID, conversation_id: UUID, payload: ConversationTitle, request: Request,
+                        access_token: BearerToken, services: AuthServicesDependency, database: DatabaseDependency):
+    validate_browser_request(request, require_origin=True)
+    return chats.rename_chat(database, services, access_token, document_id, conversation_id, payload.title)
+
+
+@router.delete('/{document_id}/conversations/{conversation_id}')
+def delete_conversation(document_id: UUID, conversation_id: UUID, request: Request, access_token: BearerToken,
+                        services: AuthServicesDependency, database: DatabaseDependency):
+    validate_browser_request(request, require_origin=True)
+    return chats.delete_chat(database, services, access_token, document_id, conversation_id)
+
+
+@router.post('/{document_id}/conversations/{conversation_id}/turns', response_model=ConversationTurnResponse, status_code=201)
+def ask_conversation(document_id: UUID, conversation_id: UUID, payload: ConversationQuestion, request: Request,
+                     access_token: BearerToken, services: AuthServicesDependency, database: DatabaseDependency):
+    validate_browser_request(request, require_origin=True)
+    return chats.ask_chat(database, services, access_token, document_id, conversation_id, payload.question, payload.expected_turn_count, payload.limit)
