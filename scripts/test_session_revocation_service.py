@@ -42,7 +42,7 @@ from backend.app.services.session_revocation_service import (
 )
 
 
-EXPECTED_REVISION = "c72a9f483e16"
+EXPECTED_REVISION = "d84e7b9a21c3"
 
 
 class LiveSessionRevocationTests(unittest.TestCase):

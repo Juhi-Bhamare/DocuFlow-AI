@@ -37,7 +37,7 @@ from backend.app.services.otp_lifecycle_policy import (
 )
 
 
-EXPECTED_REVISION = "c72a9f483e16"
+EXPECTED_REVISION = "d84e7b9a21c3"
 
 
 class LiveOTPChallengeServiceTests(unittest.TestCase):

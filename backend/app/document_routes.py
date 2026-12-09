@@ -807,3 +807,30 @@ def delete_pdf(document_id: UUID, request: Request, access_token: BearerToken,
                storage: StorageDependency):
     validate_browser_request(request, require_origin=True)
     return remove_private_pdf(database, storage, services, access_token, document_id)
+
+
+# The index is deliberately independent of financial extraction/classification.
+from .services.document_indexing import index_status, index_document
+
+
+class DocumentIndexResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document_id: UUID
+    state: Literal["indexed", "not_indexed", "stale", "text_unavailable"]
+    chunk_count: int
+    embedding_model: str | None
+    model_digest: str | None
+    indexed_pages: list[int]
+
+
+@router.get("/{document_id}/index", response_model=DocumentIndexResponse)
+def get_document_index(document_id: UUID, access_token: BearerToken,
+                       services: AuthServicesDependency, database: DatabaseDependency):
+    return index_status(database, services, access_token, document_id)
+
+
+@router.post("/{document_id}/index", response_model=DocumentIndexResponse)
+def create_document_index(document_id: UUID, request: Request, access_token: BearerToken,
+                          services: AuthServicesDependency, database: DatabaseDependency):
+    validate_browser_request(request, require_origin=True)
+    return index_document(database, services, access_token, document_id)
