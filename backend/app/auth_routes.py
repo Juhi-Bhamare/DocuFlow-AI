@@ -870,3 +870,41 @@ def verify_contact_change(payload: ContactChangeVerify, request: Request, respon
         raise _contact_error(exc) from None
     clear_refresh_cookie(request, response)
     return AuthMessageResponse(message="Contact updated successfully. Please log in again.")
+
+# Active session management
+from uuid import UUID
+from typing import Annotated
+from fastapi import Query
+from .schemas.session_management import ActiveSessionList
+
+
+@router.get("/sessions", response_model=ActiveSessionList)
+def list_active_sessions(response: Response, access_token: BearerToken,
+                         services: AuthServicesDependency,
+                         limit: Annotated[int, Query(ge=1, le=100)] = 50,
+                         offset: Annotated[int, Query(ge=0, le=2147483647)] = 0):
+    response.headers["Cache-Control"] = "no-store"
+    return ActiveSessionList(**services.session_revocation.list_active(
+        access_token, limit=limit, offset=offset))
+
+
+@router.post("/sessions/revoke-others", response_model=AuthMessageResponse)
+def revoke_other_sessions(request: Request, response: Response,
+                          access_token: BearerToken, services: AuthServicesDependency):
+    response.headers["Cache-Control"] = "no-store"
+    validate_browser_request(request, require_origin=True)
+    services.session_revocation.revoke_others(access_token)
+    return AuthMessageResponse(message="Other sessions signed out successfully.")
+
+
+@router.delete("/sessions/{session_id}", response_model=AuthMessageResponse)
+def revoke_selected_session(session_id: UUID, request: Request, response: Response,
+                            access_token: BearerToken, services: AuthServicesDependency):
+    response.headers["Cache-Control"] = "no-store"
+    validate_browser_request(request, require_origin=True)
+    is_current = services.session_revocation.revoke_selected(access_token, session_id)
+    if is_current is None:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    if is_current:
+        clear_refresh_cookie(request, response)
+    return AuthMessageResponse(message="Session signed out successfully.")

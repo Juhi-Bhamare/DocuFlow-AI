@@ -371,6 +371,67 @@ class SessionRevocationService:
         return revoked_count
 
 
+    def _require_active_session(self, session, access_token):
+        token_hash = self._hash_token(access_token, TokenPurpose.ACCESS)
+        records = None if token_hash is None else self._lock_session(
+            session, token_hash, TokenPurpose.ACCESS
+        )
+        if records is None:
+            raise InvalidAccessToken("Invalid or expired access token.")
+        user, current, _ = records
+        now = self._database_time(session)
+        if (not self._user_is_eligible(user)
+                or not self._session_is_valid(current, now)
+                or now >= current.access_expires_at):
+            raise InvalidAccessToken("Invalid or expired access token.")
+        return user, current, now
+
+    def list_active(self, access_token: str, *, limit: int = 50, offset: int = 0):
+        if type(limit) is not int or not 1 <= limit <= 100 or type(offset) is not int or not 0 <= offset <= 2147483647:
+            raise ValueError("Invalid pagination.")
+        with self._database.transaction() as session:
+            user, current, now = self._require_active_session(session, access_token)
+            rows = session.execute(
+                select(AuthSession.id, AuthSession.created_at, AuthSession.expires_at, AuthSession.remember_me)
+                .where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None),
+                       AuthSession.created_at <= now, AuthSession.expires_at > now)
+                .order_by(AuthSession.created_at.desc(), AuthSession.id.desc())
+                .limit(limit + 1).offset(offset)
+            ).all()
+            items = [dict(session_id=row.id, created_at=row.created_at,
+                          expires_at=row.expires_at, remember_me=row.remember_me,
+                          is_current=row.id == current.id) for row in rows[:limit]]
+            return dict(items=items, limit=limit, offset=offset, has_more=len(rows) > limit)
+
+    def revoke_selected(self, access_token: str, session_id):
+        """Return None for inaccessible/inactive sessions; otherwise whether current."""
+        with self._database.transaction() as session:
+            user, current, now = self._require_active_session(session, access_token)
+            target = session.execute(
+                select(AuthSession).where(AuthSession.id == session_id,
+                    AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None),
+                    AuthSession.created_at <= now, AuthSession.expires_at > now)
+                .with_for_update().execution_options(populate_existing=True)
+            ).scalar_one_or_none()
+            if target is None:
+                return None
+            target.revoked_at = now
+            session.flush()
+            return target.id == current.id
+
+    def revoke_others(self, access_token: str) -> int:
+        with self._database.transaction() as session:
+            user, current, now = self._require_active_session(session, access_token)
+            ids = session.execute(
+                update(AuthSession).where(AuthSession.user_id == user.id,
+                    AuthSession.id != current.id, AuthSession.revoked_at.is_(None),
+                    AuthSession.created_at <= now, AuthSession.expires_at > now)
+                .values(revoked_at=now).returning(AuthSession.id)
+                .execution_options(synchronize_session=False)
+            ).scalars().all()
+            return len(ids)
+
+
 # ==========================================
 # 8. AUTOMATED SERVICE TESTS
 # ==========================================
