@@ -49,6 +49,7 @@ from .password_reset_model import (
 )
 
 from .auth_rate_limit_model import AuthRateLimit
+from .user_preferences_model import UserPreferences
 
 
 # ==========================================
@@ -69,7 +70,8 @@ ALL_MODELS = (
     PendingRegistration,
     OTPChallenge,
     PasswordResetCredential,
-    AuthRateLimit
+    AuthRateLimit,
+    UserPreferences
 )
 
 # Alembic uses this metadata for migrations.
@@ -81,10 +83,10 @@ target_metadata = Base.metadata
 # 4. EXPECTED DATABASE STRUCTURE
 # ==========================================
 
-EXPECTED_TABLE_COUNT = 14
-EXPECTED_COLUMN_COUNT = 126
-EXPECTED_CONSTRAINT_COUNT = 129
-EXPECTED_FOREIGN_KEY_COUNT = 15
+EXPECTED_TABLE_COUNT = 15
+EXPECTED_COLUMN_COUNT = 130
+EXPECTED_CONSTRAINT_COUNT = 133
+EXPECTED_FOREIGN_KEY_COUNT = 16
 EXPECTED_INDEX_COUNT = 27
 
 EXPECTED_TABLES = {
@@ -101,13 +103,14 @@ EXPECTED_TABLES = {
     "docuflow.pending_registrations",
     "docuflow.otp_challenges",
     "docuflow.password_reset_credentials",
-    "docuflow.auth_rate_limits"
+    "docuflow.auth_rate_limits",
+    "docuflow.user_preferences"
 }
 
 EXPECTED_PARTIAL_UNIQUE_INDEXES = {
     "uq_auth_refresh_tokens_unconsumed_session",
     "uq_otp_challenges_open_registration",
-    "uq_otp_challenges_open_recovery",
+    "uq_otp_challenges_open_user_purpose",
     "uq_password_reset_credentials_open_user"
 }
 

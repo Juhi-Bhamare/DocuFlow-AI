@@ -36,7 +36,7 @@ from backend.app.services.auth_service_container import (
 )
 
 
-EXPECTED_REVISION = "b41f5c618294"
+EXPECTED_REVISION = "c72a9f483e16"
 
 
 class LiveAuthenticationContainerTests(unittest.TestCase):

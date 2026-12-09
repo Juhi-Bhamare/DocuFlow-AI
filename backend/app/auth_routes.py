@@ -908,3 +908,42 @@ def revoke_selected_session(session_id: UUID, request: Request, response: Respon
     if is_current:
         clear_refresh_cookie(request, response)
     return AuthMessageResponse(message="Session signed out successfully.")
+
+
+# Account preferences and password-confirmed deletion
+from .schemas.account_settings import PreferencesUpdate, PreferencesResponse, AccountDeletionRequest
+from .services.account_settings_service import AccountSettingsService, AccountDeletionBlocked
+
+
+def _account_settings(services):
+    return AccountSettingsService(services.database, services.login_credentials,
+                                  services.access_tokens, services.session_revocation)
+
+
+@router.get("/preferences", response_model=PreferencesResponse)
+def get_preferences(response: Response, access_token: BearerToken, services: AuthServicesDependency):
+    response.headers["Cache-Control"] = "no-store"
+    return PreferencesResponse(**_account_settings(services).get_preferences(access_token))
+
+
+@router.put("/preferences", response_model=PreferencesResponse)
+def update_preferences(payload: PreferencesUpdate, request: Request, response: Response,
+                       access_token: BearerToken, services: AuthServicesDependency):
+    response.headers["Cache-Control"] = "no-store"
+    validate_browser_request(request, require_origin=True)
+    return PreferencesResponse(**_account_settings(services).update_preferences(
+        access_token, theme=payload.theme, answer_language=payload.answer_language))
+
+
+@router.delete("/me", response_model=AuthMessageResponse)
+def delete_account(payload: AccountDeletionRequest, request: Request, response: Response,
+                   access_token: BearerToken, services: AuthServicesDependency, client_ip: ClientIP):
+    response.headers["Cache-Control"] = "no-store"
+    validate_browser_request(request, require_origin=True)
+    try:
+        _account_settings(services).delete_account(access_token=access_token,
+            current_password=payload.current_password.get_secret_value(), client_ip=client_ip)
+    except AccountDeletionBlocked:
+        raise HTTPException(status_code=409, detail="Remove owned documents and resolve review records before deleting your account.") from None
+    clear_refresh_cookie(request, response)
+    return AuthMessageResponse(message="Account deleted successfully.")
