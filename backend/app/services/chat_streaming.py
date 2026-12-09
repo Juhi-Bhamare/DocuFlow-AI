@@ -18,6 +18,7 @@ MAX_JSON = 16000
 MAX_WIRE = 2_000_000
 MAX_LINE = 65536
 _DECODER = json.JSONDecoder()
+_BEFORE_COMMIT = object()
 
 
 def answer_preview(raw):
@@ -172,7 +173,9 @@ def stream_events(database, services, token, docid, chatid, question, expected, 
             result = parse_answer(response, sources, language)
         else:
             result = insufficient(language)
-        # Commit only after full response validation and another ownership/snapshot check.
+        # Return control to the ASGI task before the independent database write.
+        # A disconnect can arrive while the worker is reading the last Ollama frame.
+        yield _BEFORE_COMMIT
         saved = commit_chat(database, services, token, docid, chatid, question, expected, original, result)
         yield ('final', {'turn': saved})
     except InvalidAccessToken:
@@ -202,6 +205,9 @@ async def sse_body(iterator):
             event = await anyio.to_thread.run_sync(_advance, iterator)
             if event is None:
                 return
+            if event is _BEFORE_COMMIT:
+                await anyio.lowlevel.checkpoint()
+                continue
             name, payload = event
             yield 'event: ' + name + '\ndata: ' + json.dumps(jsonable_encoder(payload), ensure_ascii=True, separators=(',', ':')) + '\n\n'
     finally:

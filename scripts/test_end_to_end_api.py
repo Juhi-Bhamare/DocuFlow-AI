@@ -2,6 +2,7 @@
 
 import secrets
 
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,15 +15,16 @@ from fastapi.testclient import TestClient
 
 from backend.app.main import create_app
 
-from backend.app.services.api_config import APISettings
 from backend.app.services.database_connection import DatabaseConnection
 from backend.app.services.file_storage import FileStorageService
+from backend.app.services.password_service import PasswordService
 
 from backend.app.db.user_model import User
 from backend.app.db.document_model import Document
 
 
 BASE_URL = "/api/v1/documents"
+ORIGIN = "http://127.0.0.1:8000"
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -56,23 +58,15 @@ class TestResults:
 # 2. TEST APPLICATION SETTINGS
 # ==========================================
 
-def build_test_settings(account_id):
-
-    return APISettings(
-        app_env="test",
-        dev_account_id=account_id,
-        dev_access_token=secrets.token_hex(32)
+def login_headers(client, email, password):
+    response = client.post(
+        "/api/v1/auth/login",
+        headers={"Origin": ORIGIN},
+        json={"email": email, "password": password, "remember_me": False},
     )
-
-
-def build_headers(settings):
-
-    return {
-        "Authorization": (
-            "Bearer "
-            + settings.dev_access_token.get_secret_value()
-        )
-    }
+    if response.status_code != 200:
+        raise AssertionError(f"Synthetic account login returned HTTP {response.status_code}")
+    return {"Authorization": "Bearer " + response.json()["access_token"], "Origin": ORIGIN}
 
 
 # ==========================================
@@ -119,11 +113,11 @@ def run_tests():
     account_a = uuid4()
     account_b = uuid4()
 
-    settings_a = build_test_settings(account_a)
-    settings_b = build_test_settings(account_b)
-
-    headers_a = build_headers(settings_a)
-    headers_b = build_headers(settings_b)
+    email_a = f"api-test-{account_a.hex}@example.com"
+    email_b = f"api-test-{account_b.hex}@example.com"
+    password = "Regression-Secure!" + secrets.token_hex(16)
+    password_hash = PasswordService().hash_password(password)
+    verified_at = datetime.now(timezone.utc)
 
     balanced_pdf = (
         FIXTURE_DIRECTORY / "balanced_invoice.pdf"
@@ -141,16 +135,17 @@ def run_tests():
 
         with database.transaction() as session:
 
-            session.add_all([
-                User(
-                    id=account_a,
-                    email=f"api-test-{account_a}@docuflow.local"
-                ),
-                User(
-                    id=account_b,
-                    email=f"api-test-{account_b}@docuflow.local"
-                )
-            ])
+            for account, email in ((account_a, email_a), (account_b, email_b)):
+                session.add(User(
+                    id=account,
+                    email=email,
+                    full_name="Synthetic API Regression User",
+                    phone_number=f"+919{secrets.randbelow(10**9):09d}",
+                    password_hash=password_hash,
+                    email_verified_at=verified_at,
+                    phone_verified_at=verified_at,
+                    is_active=True,
+                ))
 
         with TemporaryDirectory() as directory:
 
@@ -159,16 +154,15 @@ def run_tests():
             )
 
             app_a = create_app(
-                settings=settings_a,
                 storage_factory=lambda: storage
             )
 
             app_b = create_app(
-                settings=settings_b,
                 storage_factory=lambda: storage
             )
 
-            with TestClient(app_a) as client_a:
+            with TestClient(app_a, base_url=ORIGIN, client=("127.0.0.1", 10001)) as client_a:
+                headers_a = login_headers(client_a, email_a, password)
 
                 # ==========================
                 # APPLICATION HEALTH
@@ -247,7 +241,8 @@ def run_tests():
                 # CROSS-ACCOUNT SECURITY
                 # ==========================
 
-                with TestClient(app_b) as client_b:
+                with TestClient(app_b, base_url=ORIGIN, client=("127.0.0.1", 10002)) as client_b:
+                    headers_b = login_headers(client_b, email_b, password)
 
                     response = client_b.get(
                         BASE_URL,
@@ -536,7 +531,7 @@ def run_tests():
                     all(
                         path in schema["paths"]
                         and method in schema["paths"][path]
-                        and {"DevelopmentBearer": []}
+                        and {"AuthenticationBearer": []}
                         in schema["paths"][path][method]["security"]
                         for method, path in expected_routes
                     ),

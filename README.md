@@ -17,7 +17,50 @@ generation and deterministic business validation.
 
 ## Project Status
 
-Currently under active development.
+The backend supports account and session management, PDF upload and processing,
+private downloads, page-aware indexing, cited answers, and persistent document
+conversations with server-sent events. The React frontend is the next phase.
+
+## Run the backend locally
+
+Use the existing Python 3.11 virtual environment from the repository root.
+Configure the local PostgreSQL account, development Mailpit SMTP and simulated
+SMS in a private `.env`. Use Ollama on loopback with `qwen3:4b` and `bge-m3`,
+and install Tesseract with English language data. The optional multilingual OCR
+benchmarks also require Hindi (`hin`) and Marathi (`mar`) data.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m scripts.run_api
+```
+
+The local server exposes Swagger at `http://127.0.0.1:8000/docs`.
+`GET /api/v1/health/live` checks the API process and
+`GET /api/v1/health/ready` checks PostgreSQL connectivity.
+
+## Run the backend regressions
+
+```powershell
+.\.venv\Scripts\python.exe -B -m scripts.run_backend_regressions
+```
+
+The runner checks dependency consistency, local delivery settings, Ollama
+models, English OCR, the Alembic head and schema drift. It runs standalone
+checks and unittest suites in separate processes and exits nonzero on failure.
+It uses the configured local development database, synthetic accounts and
+per-suite test rate-limit namespaces. Keep PostgreSQL, Ollama and Mailpit
+running during the suite. Real model inference can take several minutes.
+
+Use `--phase offline` for checks without live services, `--phase integration`
+for database and account workflows, or `--phase ai` for live document and AI
+workflows. Combine a phase with `--match <module substring>` to rerun a suite.
+
+See [Frontend integration](docs/frontend-integration.md) for the same-origin
+proxy setup, refresh and download flow, SSE contract, and error handling.
+
+Batch 9 verification passed all 116 regression modules, including 1,604
+unittest cases and eight standalone checks. Alembic reported head
+`e91c6b8a207f` with no schema drift. The optional Hindi and Marathi OCR
+benchmarks were outside this run because their language data was unavailable.
 
 ## Problem Statement
 
@@ -41,23 +84,19 @@ through intelligent document processing and automation.
 - Business analytics and automation.
 - Export verified information to CSV and Excel.
 
-## Proposed Technology Stack
+## Technology Stack
 
 | Component | Technology |
 |---|---|
 | Programming Language | Python 3.11 |
 | Backend | FastAPI |
-| Frontend | React and TypeScript |
-| Styling | Tailwind CSS |
+| Frontend roadmap | React, TypeScript, Vite, Tailwind CSS and Lucide |
 | Database | PostgreSQL |
 | ORM | SQLAlchemy |
 | Local AI Inference | Ollama |
 | Document Intelligence | OCR and PDF Parsing |
-| Agentic AI | LangGraph |
-| Vector Database | Qdrant |
-| Background Processing | Redis and Celery |
-| Testing | Pytest |
-| Containerization | Docker |
+| Embedding persistence | PostgreSQL |
+| Testing | unittest and standalone regression scripts |
 | Version Control | Git and GitHub |
 
 Technology choices may change based on compatibility,
@@ -83,14 +122,14 @@ licensing, benchmarking and project requirements.
 - [x] Git repository initialized
 - [x] Git ignore rules verified
 - [x] Repository-specific Git identity configured
-- [ ] Local AI inference setup
-- [ ] Document processing prototype
-- [ ] Backend development
+- [x] Local AI inference setup
+- [x] Document processing prototype
+- [x] Backend implementation through persistent chat and SSE
 - [ ] Frontend development
-- [ ] Authentication and authorization
-- [ ] Document management
+- [x] Authentication and authorization
+- [x] Document management
 - [ ] Agentic AI workflows
-- [ ] Retrieval-augmented generation
+- [x] Retrieval-augmented generation
 - [ ] Business automation
 - [ ] Testing and AI evaluation
 - [ ] Security review

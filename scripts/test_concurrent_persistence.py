@@ -332,7 +332,9 @@ def run_live_tests():
                 FROM docuflow.alembic_version
             """)).scalar_one()
 
-            if revision != "3a63078b09d2":
+            from scripts.regression_schema import expected_revision
+
+            if revision != expected_revision():
 
                 raise RuntimeError(
                     "Unexpected migration revision."

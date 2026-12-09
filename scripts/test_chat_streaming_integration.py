@@ -1,14 +1,25 @@
 """Real PDF -> processing -> BGE-M3 index -> local Qwen3 answer."""
 import unittest
 import json
+import socket
+import time
+from contextlib import contextmanager
 from datetime import datetime
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from tempfile import TemporaryDirectory
 from ipaddress import IPv6Address
+from threading import Event, Thread
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 from unittest.mock import patch
+
+import httpx2
+import uvicorn
 from sqlalchemy import delete, select, func
 from backend.app.db.model_registry import DocumentConversation, ConversationTurn
 from backend.app.services import document_conversations as chats, chat_streaming
+from backend.app.services.auth_browser_security import REFRESH_COOKIE_NAME
 from scripts.test_document_rag_integration import make_pdf
 from backend.app.db.model_registry import Document
 from backend.app.services.file_storage import FileStorageService
@@ -17,7 +28,159 @@ from scripts import test_login_integration as login, test_registration_integrati
 from scripts.test_contact_change_integration import ContactIntegrationTests
 
 
+@contextmanager
+def loopback_api(app):
+    """Serve the initialized test app over an actual HTTP connection."""
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        address, port = listener.getsockname()
+        server = uvicorn.Server(uvicorn.Config(
+            app, lifespan="off", access_log=False, log_level="critical",
+            proxy_headers=False, timeout_graceful_shutdown=10,
+        ))
+        thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 5
+            while not server.started:
+                if not thread.is_alive() or time.monotonic() >= deadline:
+                    raise RuntimeError("Loopback test API failed to start.")
+                time.sleep(0.01)
+            yield f"http://{address}:{port}"
+        finally:
+            server.should_exit = True
+            thread.join(15)
+            if thread.is_alive():
+                raise RuntimeError("Loopback test API failed to stop.")
+
+
+@contextmanager
+def loopback_proxy(upstream_url):
+    """Forward the ordinary browser API calls through a separate HTTP hop."""
+    upstream = urlsplit(upstream_url)
+
+    class ProxyHandler(BaseHTTPRequestHandler):
+        def forward(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            headers = {
+                name: self.headers[name]
+                for name in ("Host", "Origin", "Sec-Fetch-Site", "Cookie", "Authorization", "Content-Type")
+                if name in self.headers
+            }
+            connection = HTTPConnection(upstream.hostname, upstream.port, timeout=10)
+            try:
+                connection.request(self.command, self.path, self.rfile.read(length), headers)
+                response = connection.getresponse()
+                content = response.read()
+                self.send_response(response.status)
+                for name, value in response.getheaders():
+                    if name.lower() in {"set-cookie", "content-type", "content-disposition", "cache-control"}:
+                        self.send_header(name, value)
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                self.wfile.write(content)
+            finally:
+                connection.close()
+
+        do_GET = do_POST = forward
+
+        def log_message(self, *_):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), ProxyHandler) as proxy:
+        thread = Thread(target=proxy.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{proxy.server_port}"
+        finally:
+            proxy.shutdown()
+            thread.join(5)
+
+
 class StreamingIntegrationTests(login.LoginIntegrationTests):
+    def verify_browser_transport(self, path, conversation, pdf, payload):
+        disconnected = Event()
+        closed = Event()
+        advanced = Event()
+
+        async def observe_disconnect(scope, receive, send):
+            async def observed_receive():
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    disconnected.set()
+                return message
+
+            await self.application(scope, observed_receive, send)
+
+        def paused_generation(*args):
+            try:
+                yield '{"answer":"Synthetic provisional answer'
+                advanced.set()
+                # The observed disconnect releases the upstream read deterministically.
+                disconnected.wait(8)
+                return {
+                    "done": True,
+                    "model": chat_streaming.GENERATION_MODEL,
+                    "message": {"content": json.dumps({
+                        "status": "answered", "answer": "Synthetic answer", "sources": ["S1"],
+                    })},
+                }
+            finally:
+                closed.set()
+
+        with loopback_api(observe_disconnect) as backend, loopback_proxy(backend) as origin, httpx2.Client(
+            base_url=origin, trust_env=False, timeout=20,
+        ) as client, httpx2.Client(base_url=backend, trust_env=False, timeout=20) as wire:
+            self.assertEqual(client.get(self.prefix + "/health/ready").status_code, 200)
+            browser = {"Origin": origin, "Sec-Fetch-Site": "same-origin"}
+            login_response = client.post(self.login_path, headers=browser, json={
+                "email": self.email, "password": self.password, "remember_me": True,
+            })
+            self.assert_status(login_response, 200)
+            self.created_session_ids.add(UUID(login_response.json()["session_id"]))
+            cookie_header = login_response.headers["set-cookie"].lower()
+            for attribute in ("httponly", "samesite=strict", "path=/api/v1/auth"):
+                self.assertIn(attribute, cookie_header)
+            self.assertIsNotNone(client.cookies.get(REFRESH_COOKIE_NAME))
+            refresh = self.prefix + "/auth/refresh"
+            self.assert_status(client.post(refresh, headers={"Origin": "https://untrusted.example"}), 403)
+            self.assert_status(client.post(refresh, headers={**browser, "Sec-Fetch-Site": "cross-site"}), 403)
+            rotated = client.post(refresh, headers=browser)
+            self.assert_status(rotated, 200)
+            access = {"Authorization": "Bearer " + rotated.json()["access_token"]}
+            download = self.prefix + "/documents" + path + "/download"
+            self.assert_status(client.get(download), 401)
+            downloaded = client.get(download, headers=access)
+            self.assert_status(downloaded, 200)
+            self.assertTrue(downloaded.content == pdf, "Authenticated download differs from the uploaded PDF.")
+            self.assert_no_store(downloaded)
+
+            endpoint = self.prefix + "/documents" + conversation
+            stream_url = endpoint + "/turns/stream"
+            self.assert_status(wire.post(stream_url, headers={
+                **access, "Origin": "https://untrusted.example",
+            }, json=payload), 403)
+            stream_headers = {**browser, **access, "Host": urlsplit(origin).netloc}
+            disconnected.clear()
+            with patch.object(chat_streaming, "model_stream", paused_generation):
+                with wire.stream("POST", stream_url, headers=stream_headers, json=payload) as response:
+                    self.assert_status(response, 200)
+                    self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
+                    for line in response.iter_lines():
+                        if line == "event: preview":
+                            break
+                    else:
+                        self.fail("No provisional SSE event arrived before stream completion.")
+                    self.assertTrue(advanced.wait(5), "The model did not pause after the preview.")
+
+                self.assertTrue(disconnected.wait(5), "The server did not observe the HTTP disconnect.")
+                self.assertTrue(closed.wait(5), "The upstream stream was not closed after disconnect.")
+            self.assertTrue(chat_streaming._SLOT.acquire(timeout=5), "Cancellation leaked the generation slot.")
+            chat_streaming._SLOT.release()
+            reloaded = client.get(endpoint, headers=access)
+            self.assert_status(reloaded, 200)
+            self.assertEqual(reloaded.json()["turn_count"], 0)
+
     def test_streaming(self):
         codes={}
         def create(fixture):
@@ -74,6 +237,7 @@ class StreamingIntegrationTests(login.LoginIntegrationTests):
         call('POST',path+'/process',first,200)
         call('POST',path+'/index',first,200)
         payload={'question':'What is the launch date of the Orion community garden project?', 'expected_turn_count':0}
+        self.verify_browser_transport(path, cpath, pdf, payload)
         def events(response):
             self.assertTrue(response.headers['content-type'].startswith('text/event-stream'))
             result=[]

@@ -1,6 +1,7 @@
 # DOCUFLOW AI - LIVE DATABASE CONSTRAINT TESTS
 
 import time
+from scripts.regression_schema import expected_revision
 
 from datetime import date
 from decimal import Decimal
@@ -29,7 +30,6 @@ from backend.app.services.database_connection import (
 # 1. DATABASE CONFIGURATION
 # ==========================================
 
-EXPECTED_REVISION = "995d31be0ad1"
 EXPECTED_CHECKS = 24
 
 USERS = User.__table__
@@ -107,7 +107,7 @@ class DatabaseConstraintTests:
             FROM docuflow.alembic_version
         """)).scalar_one()
 
-        if revision != EXPECTED_REVISION:
+        if revision != expected_revision():
 
             raise RuntimeError(
                 "Unexpected migration revision."
