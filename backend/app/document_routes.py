@@ -834,3 +834,47 @@ def create_document_index(document_id: UUID, request: Request, access_token: Bea
                           services: AuthServicesDependency, database: DatabaseDependency):
     validate_browser_request(request, require_origin=True)
     return index_document(database, services, access_token, document_id)
+
+
+# Single-document semantic search and grounded local question answering.
+from .services.document_rag import run_rag
+from pydantic import StringConstraints
+
+
+class DocumentQuestionRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    question: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=2000)]
+    limit: Annotated[int, Field(strict=True, ge=1, le=6)] = 6
+
+
+class RetrievedSource(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    source_id: str
+    chunk_index: int
+    page_number: int
+    excerpt: str
+    similarity: float
+
+
+class DocumentSearchResponse(BaseModel):
+    document_id: UUID
+    sources: list[RetrievedSource]
+
+
+class DocumentAnswerResponse(DocumentSearchResponse):
+    status: Literal['answered', 'insufficient']
+    answer: str
+
+
+@router.post('/{document_id}/search', response_model=DocumentSearchResponse)
+def search_document(document_id: UUID, payload: DocumentQuestionRequest, request: Request,
+                    access_token: BearerToken, services: AuthServicesDependency, database: DatabaseDependency):
+    validate_browser_request(request, require_origin=True)
+    return run_rag(database, services, access_token, document_id, payload.question, limit=payload.limit)
+
+
+@router.post('/{document_id}/ask', response_model=DocumentAnswerResponse)
+def ask_document(document_id: UUID, payload: DocumentQuestionRequest, request: Request,
+                 access_token: BearerToken, services: AuthServicesDependency, database: DatabaseDependency):
+    validate_browser_request(request, require_origin=True)
+    return run_rag(database, services, access_token, document_id, payload.question, limit=payload.limit, generate=True)
