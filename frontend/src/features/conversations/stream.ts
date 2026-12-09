@@ -1,14 +1,14 @@
 import { ApiError, isRecord } from '../../shared/api/client';
 import { sessionStore } from '../auth/session';
 
-type Source = {
+export type Source = {
   source_id: string;
   chunk_index: number;
   page_number: number;
   excerpt: string;
   similarity: number;
 };
-type Turn = {
+export type Turn = {
   turn_number: number;
   question: string;
   answer: string;
@@ -29,12 +29,14 @@ function isSource(value: unknown): value is Source {
     typeof value.source_id === 'string' &&
     typeof value.chunk_index === 'number' &&
     typeof value.page_number === 'number' &&
+    Number.isSafeInteger(value.page_number) &&
+    value.page_number >= 1 &&
     typeof value.excerpt === 'string' &&
     typeof value.similarity === 'number'
   );
 }
 
-function isTurn(value: unknown): value is Turn {
+export function isTurn(value: unknown): value is Turn {
   return (
     isRecord(value) &&
     typeof value.turn_number === 'number' &&

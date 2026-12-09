@@ -103,6 +103,12 @@ arrives. Network chunks may split or combine events.
 | `final` | Replace the preview with the persisted `turn`. Use its validated `sources` for page references. |
 | `error` | Discard the preview and handle the event's `status_code` and `message`. The HTTP status can already be `200`. |
 
+The workspace uses a local PDF.js worker and renders the authenticated PDF
+bytes into a canvas. Citation cards jump to the validated page and show the
+server excerpt. The API supplies page numbers and excerpts, so the viewer
+does not highlight text coordinates. Markdown answers render without raw
+HTML, active links, or remote images.
+
 Reload the conversation after an abort, a connection loss, a stale-turn
 `409`, or EOF before `final`. A completed turn may already have committed
 when the network disconnects. Use the refreshed turn count for any new

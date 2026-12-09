@@ -1,5 +1,5 @@
 import { FileQuestion } from 'lucide-react';
-import { useEffect, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useSyncExternalStore } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
 import { Overview } from '../features/overview/overview';
 import { Showcase } from '../features/showcase/showcase';
@@ -8,14 +8,13 @@ import { SignIn } from '../features/auth/sign-in';
 import { Registration } from '../features/auth/registration';
 import { Recovery } from '../features/auth/recovery';
 import { sessionStore } from '../features/auth/session';
-import { Card, State } from '../shared/ui/primitives';
+import { Card, Skeleton, State } from '../shared/ui/primitives';
 import { Shell } from './shell';
 import { Dashboard, DocumentLibrary } from '../features/documents/document-pages';
-import {
-  ConversationsEntry,
-  DocumentDetailRoute,
-  DocumentWorkspace,
-} from '../features/documents/document-detail';
+import { ConversationsEntry, DocumentDetailRoute } from '../features/documents/document-detail';
+const DocumentWorkspace = lazy(async () => ({
+  default: (await import('../features/conversations/workspace')).DocumentWorkspace,
+}));
 
 function MissingPage() {
   const title = 'Page not found';
@@ -82,7 +81,20 @@ export function AppRoutes() {
             <Route path="workspace" element={<Dashboard />} />
             <Route path="documents" element={<DocumentLibrary />} />
             <Route path="documents/:id" element={<DocumentDetailRoute />} />
-            <Route path="documents/:id/workspace" element={<DocumentWorkspace />} />
+            <Route
+              path="documents/:id/workspace"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="page">
+                      <Skeleton label="Loading the document workspace" />
+                    </div>
+                  }
+                >
+                  <DocumentWorkspace />
+                </Suspense>
+              }
+            />
             <Route path="conversations" element={<ConversationsEntry />} />
           </Route>
           <Route path="*" element={<MissingPage />} />

@@ -90,7 +90,10 @@ test('live PDF management, English OCR, indexing and account isolation', async (
   });
   expect(conversation.status()).toBe(201);
   await page.getByRole('link', { name: 'Open document workspace' }).click();
-  await expect(page.getByText('Synthetic source discussion')).toBeVisible();
+  const workspaceTabs = page.getByRole('group', { name: 'Choose workspace view' });
+  await expect(workspaceTabs).toBeVisible();
+  await workspaceTabs.getByRole('button', { name: 'Assistant', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Synthetic source discussion' })).toBeVisible();
 
   const separate = await browser.newContext();
   try {

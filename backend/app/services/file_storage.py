@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import stat
 import tempfile
 import unittest
 
@@ -95,19 +96,26 @@ class FileStorageService:
 
         path = self.storage_root / storage_key
 
-        # Reject paths redirected through symbolic links.
+        # Inspect stable components individually. Resolving an incomplete path
+        # can give inconsistent results on Windows while another upload creates
+        # its parent directory.
 
         try:
 
-            resolved = path.resolve()
+            if self.storage_root.resolve(strict=True) != self.storage_root:
+                raise FileStorageError("Unsafe storage path detected.")
 
-            if (
-                not resolved.is_relative_to(self.storage_root)
-                or resolved != path
-            ):
-                raise FileStorageError(
-                    "Unsafe storage path detected."
-                )
+            for component in (self.storage_root, path.parent.parent, path.parent, path):
+                try:
+                    info = component.lstat()
+                except FileNotFoundError:
+                    break
+                if (
+                    stat.S_ISLNK(info.st_mode)
+                    or getattr(info, "st_file_attributes", 0)
+                    & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                ):
+                    raise FileStorageError("Unsafe storage path detected.")
 
         except (OSError, RuntimeError):
 
@@ -399,6 +407,31 @@ class FileStorageTests(unittest.TestCase):
                 uuid4(),
                 self.document_id
             )
+
+    def test_redirected_account_directory_is_rejected(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        documents = self.storage.storage_root / "documents"
+        documents.mkdir()
+        account = documents / str(self.user_id)
+        original_lstat = Path.lstat
+        for info in (
+            SimpleNamespace(st_mode=stat.S_IFLNK),
+            SimpleNamespace(
+                st_mode=stat.S_IFDIR,
+                st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT,
+            ),
+        ):
+            with self.subTest(info=info):
+                def lstat(path, *args, **kwargs):
+                    if path == account:
+                        return info
+                    return original_lstat(path, *args, **kwargs)
+
+                with patch.object(Path, "lstat", lstat):
+                    with self.assertRaisesRegex(FileStorageError, "Unsafe storage path"):
+                        self.save_pdf()
 
     def test_existing_file_cannot_be_overwritten(self):
 

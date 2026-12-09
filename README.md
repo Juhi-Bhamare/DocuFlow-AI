@@ -21,7 +21,8 @@ The backend supports account and session management, PDF upload and processing,
 private downloads, page-aware indexing, cited answers, and persistent document
 conversations with server-sent events. The frontend foundation includes a
 responsive workspace shell, account authentication, and a private document
-dashboard with upload, processing, indexing, and conversation entry points.
+dashboard with upload, processing, and indexing. The AI workspace renders
+private PDFs and streams local, citation-grounded conversations.
 
 ## Run the frontend locally
 

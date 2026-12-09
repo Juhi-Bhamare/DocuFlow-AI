@@ -27,10 +27,12 @@ from backend.app.main import create_app
 from backend.app.services import rate_limit_service
 from backend.app.services.database_connection import DatabaseConnection
 from backend.app.services.email_delivery_service import EmailDeliveryService
+from backend.app.services.embedding_client import EmbeddingClient, EmbeddingError
 from backend.app.services.file_storage import FileStorageService
 from backend.app.services.password_service import PasswordService
 from backend.app.services.sms_delivery_service import LocalSMSDeliveryService
 from scripts.run_backend_regressions import clean_rate_limits, verify_ai, verify_delivery, verify_local_configuration
+from scripts.test_document_rag_integration import make_pdf
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend"
@@ -116,7 +118,7 @@ def seed_document_accounts(stack):
         database.dispose()
 
 
-def run(documents=False):
+def run(documents=False, match=None):
     verify_local_configuration()
     verify_delivery()
     wait_for_free_ports()
@@ -154,6 +156,30 @@ def run(documents=False):
             fixture = inbox / "document-accounts.json"
             fixture.write_text(json.dumps(seed_document_accounts(stack)), encoding="utf-8")
             browser_env["DOCUFLOW_DOCUMENT_FIXTURE"] = str(fixture)
+            (inbox / "workspace.pdf").write_bytes(make_pdf([
+                ["OCEAN ECOLOGY NOTES", "Blue whales are marine mammals.",
+                 "Ocean currents influence marine ecosystems and habitat temperatures."],
+                ["ORION COMMUNITY GARDEN PROJECT", "Project launch date: 17 September 2031.",
+                 "The Orion community garden opens on 17 September 2031.",
+                 "The garden committee coordinates tools and seed distribution."],
+            ]))
+            original_embed = EmbeddingClient.embed
+
+            def test_embed(client, texts, *, expected_digest):
+                # Test-only controls leave routing, authorization and streaming intact.
+                mode = inbox / "workspace-provider"
+                if mode.is_file():
+                    selected = mode.read_text(encoding="ascii")
+                    if selected == "fail":
+                        raise EmbeddingError("Synthetic provider unavailable.")
+                    if selected == "hold":
+                        (inbox / "workspace-hold-reached").write_text("yes", encoding="ascii")
+                        time.sleep(2)
+                        (inbox / "workspace-hold-returned").write_text("yes", encoding="ascii")
+                        raise EmbeddingError("Synthetic provider delay completed.")
+                return original_embed(client, texts, expected_digest=expected_digest)
+
+            stack.enter_context(patch.object(EmbeddingClient, "embed", test_embed))
         namespace = f"docuflow-browser-{uuid4().hex}"
         stack.enter_context(patch.object(rate_limit_service, "RATE_LIMIT_CONTEXT", namespace))
         buckets = set()
@@ -196,7 +222,8 @@ def run(documents=False):
         stack.callback(stop_process, vite)
         ready("http://127.0.0.1:5173/api/v1/health/ready")
         result = subprocess.run(
-            [node, "node_modules/@playwright/test/cli.js", "test", "--workers=1"],
+            [node, "node_modules/@playwright/test/cli.js", "test", "--workers=1",
+             *(["--grep", match] if match else [])],
             cwd=FRONTEND, capture_output=True, text=True, encoding="utf-8", errors="replace",
             env=browser_env,
             timeout=360 if documents else 180,
@@ -215,5 +242,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--documents", action="store_true", help="Include live document processing and indexing.")
+    parser.add_argument("--match", help="Run browser tests whose names match this expression.")
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
-    raise SystemExit(run(documents=parser.parse_args().documents))
+    args = parser.parse_args()
+    raise SystemExit(run(documents=args.documents, match=args.match))

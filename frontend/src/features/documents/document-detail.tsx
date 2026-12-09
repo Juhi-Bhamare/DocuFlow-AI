@@ -389,68 +389,6 @@ export function DocumentDetailRoute() {
   return <DocumentDetails id={id} key={id} />;
 }
 
-export function DocumentWorkspace() {
-  const { id = '' } = useParams();
-  const load = useCallback(
-    async (signal: AbortSignal) => {
-      const [item, index] = await Promise.all([
-        documentApi.detail(id, signal),
-        documentApi.index(id, signal),
-      ]);
-      const conversations =
-        index.state === 'indexed' ? await documentApi.conversations(id, signal) : [];
-      return { item, index, conversations };
-    },
-    [id],
-  );
-  const resource = useDocumentResource(load);
-  return (
-    <div className="page">
-      <Link className="text-link" to={`/documents/${encodeURIComponent(id)}`}>
-        Back to document details
-      </Link>
-      {!resource.data ? (
-        <LoadState
-          error={resource.error}
-          reload={resource.reload}
-          label="Loading the document workspace"
-        />
-      ) : (
-        <>
-          <div className="page-heading">
-            <h1>{resource.data.item.original_filename}</h1>
-            <p>Document workspace</p>
-          </div>
-          <Card className="document-section">
-            <h2>Conversations</h2>
-            {resource.data.index.state !== 'indexed' ? (
-              <State title="Index required" icon={<Database size={21} />}>
-                Build the document index from the details page first.
-              </State>
-            ) : resource.data.conversations.length ? (
-              <ul className="processing-history">
-                {resource.data.conversations.map((entry) => (
-                  <li key={entry.id}>
-                    <strong>{entry.title}</strong>
-                    <span>
-                      {entry.turns} {entry.turns === 1 ? 'turn' : 'turns'} ·{' '}
-                      {formatDate(entry.updated)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <State title="No conversations yet" icon={<MessagesSquare size={21} />}>
-                This document is indexed. Conversation controls will be added in a later batch.
-              </State>
-            )}
-          </Card>
-        </>
-      )}
-    </div>
-  );
-}
-
 export function ConversationsEntry() {
   const library = useDocumentResource(documentApi.list);
   return (

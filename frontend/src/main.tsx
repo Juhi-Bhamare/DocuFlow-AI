@@ -6,6 +6,7 @@ import { TooltipProvider } from './shared/ui/overlays';
 import './app/styles.css';
 import './features/auth/auth.css';
 import './features/documents/documents.css';
+import './features/conversations/workspace.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('DocuFlow root element is missing.');

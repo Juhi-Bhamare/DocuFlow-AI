@@ -61,7 +61,11 @@ export function Shell() {
       (item) => item.to === pathname || (item.to !== '/' && pathname.startsWith(item.to + '/')),
     )?.label ?? 'Account';
   return (
-    <div className="shell">
+    <div
+      className={
+        /^\/documents\/[^/]+\/workspace$/.test(pathname) ? 'shell shell--workspace' : 'shell'
+      }
+    >
       <a href="#main-content" className="skip-link">
         Skip to content
       </a>

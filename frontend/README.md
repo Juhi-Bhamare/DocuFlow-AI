@@ -58,8 +58,11 @@ The public routes include the overview, component library, sign-in,
 registration and password recovery. The protected dashboard at `/workspace`
 shows account-specific statistics and recent documents. Use `/documents`
 to upload, search, process, index, download or delete your PDFs. The document
-workspace shows existing conversations. PDF viewing and chat controls are
-reserved for later batches.
+workspace renders authenticated PDFs with a local PDF.js worker, streams
+answers with validated citations, and manages saved document conversations.
+The PDF, conversation history and assistant appear side by side on wide
+screens and switch views on smaller screens. Markdown answers omit raw HTML,
+active links and remote media.
 
 ## Live authentication regression
 
@@ -84,4 +87,5 @@ For the full browser regression including document management, run:
 
 The document tests also need local Ollama with Qwen3 and BGE-M3 and
 Tesseract with English language data. They cover English OCR, account isolation,
-file validation and live document operations.
+parallel uploads, PDF rendering and live streaming with saved citations. Pass
+`--match "authenticated PDF"` to run the workspace scenario on its own.
