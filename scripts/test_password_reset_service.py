@@ -67,7 +67,7 @@ from backend.app.services.refresh_token_service import (
 )
 
 
-EXPECTED_REVISION = "77b5c50b4b75"
+EXPECTED_REVISION = "b41f5c618294"
 
 
 class LivePasswordResetTests(unittest.TestCase):

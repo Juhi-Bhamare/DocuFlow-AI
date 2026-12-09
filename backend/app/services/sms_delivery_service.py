@@ -21,6 +21,7 @@ MAX_LOCAL_MESSAGES = 100
 
 SUPPORTED_SMS_PURPOSES = (
     "registration",
+    "phone_change",
 )
 
 

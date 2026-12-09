@@ -23,7 +23,7 @@ from backend.app.services.database_connection import (
 )
 
 
-EXPECTED_REVISION = "77b5c50b4b75"
+EXPECTED_REVISION = "b41f5c618294"
 
 
 # ==========================================

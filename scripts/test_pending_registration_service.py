@@ -52,7 +52,7 @@ from backend.app.services.sms_delivery_service import (
 )
 
 
-EXPECTED_REVISION = "77b5c50b4b75"
+EXPECTED_REVISION = "b41f5c618294"
 
 
 class LivePendingRegistrationTests(unittest.TestCase):

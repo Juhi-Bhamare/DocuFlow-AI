@@ -823,3 +823,50 @@ def update_current_user(
         created_at=result.created_at,
         updated_at=result.updated_at
     )
+
+
+# Authenticated contact changes
+from .schemas.contact_change import ContactChangeRequest, ContactChangeVerify, ContactChangeResponse
+from .services.contact_change_service import (
+    ContactValidationError, ContactUnavailableError, ContactConflictError,
+    ContactDeliveryError, ContactRateLimitError
+)
+
+def _contact_error(exc):
+    if isinstance(exc, ContactValidationError):
+        return HTTPException(422, "Invalid replacement contact.")
+    if isinstance(exc, ContactConflictError):
+        return HTTPException(409, "Replacement contact unavailable.")
+    if isinstance(exc, ContactRateLimitError):
+        return HTTPException(429, "Too many requests.", headers={"Retry-After": str(exc.retry_after_seconds)})
+    if isinstance(exc, ContactDeliveryError):
+        return HTTPException(503, "Verification delivery unavailable.")
+    return HTTPException(400, "Contact verification unavailable.")
+
+_CONTACT_ERRORS = (ContactValidationError, ContactUnavailableError, ContactConflictError, ContactDeliveryError, ContactRateLimitError)
+
+@router.post("/contact/request", response_model=ContactChangeResponse)
+def request_contact_change(payload: ContactChangeRequest, request: Request, response: Response,
+                           access_token: BearerToken, services: AuthServicesDependency, client_ip: ClientIP):
+    response.headers["Cache-Control"] = "no-store"
+    validate_browser_request(request, require_origin=True)
+    try:
+        issued = services.contact_changes.request(kind=payload.kind, destination=payload.destination,
+            current_password=payload.current_password.get_secret_value(), access_token=access_token, client_ip=client_ip)
+    except _CONTACT_ERRORS as exc:
+        raise _contact_error(exc) from None
+    return ContactChangeResponse(challenge_id=issued.challenge_id, expires_at=issued.expires_at, channel=issued.channel)
+
+@router.post("/contact/verify", response_model=AuthMessageResponse)
+def verify_contact_change(payload: ContactChangeVerify, request: Request, response: Response,
+                          access_token: BearerToken, services: AuthServicesDependency, client_ip: ClientIP):
+    response.headers["Cache-Control"] = "no-store"
+    validate_browser_request(request, require_origin=True)
+    try:
+        services.contact_changes.verify(kind=payload.kind, destination=payload.destination,
+            current_password=payload.current_password.get_secret_value(), access_token=access_token,
+            client_ip=client_ip, challenge_id=payload.challenge_id, code=payload.code.get_secret_value())
+    except _CONTACT_ERRORS as exc:
+        raise _contact_error(exc) from None
+    clear_refresh_cookie(request, response)
+    return AuthMessageResponse(message="Contact updated successfully. Please log in again.")

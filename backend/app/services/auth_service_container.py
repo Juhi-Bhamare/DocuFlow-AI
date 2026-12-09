@@ -40,6 +40,7 @@ from .password_recovery_verification_service import (
 
 from .password_reset_service import PasswordResetService
 from .password_change_service import PasswordChangeService
+from .contact_change_service import ContactChangeService
 
 
 # ==========================================
@@ -75,6 +76,7 @@ class AuthenticationServices:
 
     password_reset: PasswordResetService
     password_change: PasswordChangeService
+    contact_changes: ContactChangeService
 
 
 # ==========================================
@@ -226,7 +228,8 @@ def create_auth_services(
         recovery_request=recovery_request,
         recovery_verification=recovery_verification,
         password_reset=password_reset,
-        password_change=password_change
+        password_change=password_change,
+        contact_changes=ContactChangeService(database, login_credentials, access_tokens, otp_challenges, rate_limiter, email_delivery, sms_delivery)
     )
 
 

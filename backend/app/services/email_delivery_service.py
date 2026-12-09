@@ -179,7 +179,8 @@ class EmailDeliveryService:
 
     SUPPORTED_PURPOSES = (
         "registration",
-        "password_reset"
+        "password_reset",
+        "email_change"
     )
 
     def __init__(
@@ -251,6 +252,11 @@ class EmailDeliveryService:
             instruction = (
                 "Enter this code to verify your email address."
             )
+
+        elif purpose == "email_change":
+            message["Subject"] = "Verify your new DocuFlow AI email"
+            introduction = "A change of email address was requested."
+            instruction = "Enter this code to confirm your new email address."
 
         else:
 

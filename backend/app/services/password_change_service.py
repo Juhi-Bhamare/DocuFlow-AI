@@ -264,7 +264,7 @@ class PasswordChangeService:
             update(OTPChallenge)
             .where(
                 OTPChallenge.user_id == user_id,
-                OTPChallenge.purpose == "password_reset",
+                OTPChallenge.purpose.in_(("password_reset", "email_change", "phone_change")),
                 OTPChallenge.consumed_at.is_(None),
                 OTPChallenge.invalidated_at.is_(None)
             )

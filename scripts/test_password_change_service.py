@@ -76,7 +76,7 @@ from backend.app.services.password_change_service import (
 )
 
 
-EXPECTED_REVISION = "77b5c50b4b75"
+EXPECTED_REVISION = "b41f5c618294"
 
 
 class LivePasswordChangeTests(unittest.TestCase):
