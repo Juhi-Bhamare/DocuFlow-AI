@@ -1,3 +1,4 @@
+
 # DOCUFLOW AI - FASTAPI APPLICATION
 
 from contextlib import asynccontextmanager
@@ -34,6 +35,8 @@ from .services.auth_service_container import (
 from .document_routes import router as document_router
 
 from .auth_routes import router as auth_router
+
+from .document_review_routes import router as document_review_router
 
 
 # ==========================================
@@ -334,11 +337,20 @@ def create_app(
         prefix=settings.api_prefix
     )
 
+    # ======================================
+    # 12. REGISTER DOCUMENT REVIEW ROUTES
+    # ======================================
+
+    application.include_router(
+        document_review_router,
+        prefix=settings.api_prefix
+    )
+
     return application
 
 
 # ==========================================
-# 12. APPLICATION ENTRY POINT
+# 13. APPLICATION ENTRY POINT
 # ==========================================
 
 app = create_app()

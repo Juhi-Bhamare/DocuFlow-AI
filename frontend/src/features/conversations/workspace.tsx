@@ -1,3 +1,4 @@
+
 import {
   BookOpen,
   FileText,
@@ -39,7 +40,9 @@ function Insights({ item }: { item: DocumentItem }) {
     },
     [item.document_id, item.document_type],
   );
+
   const insights = useDocumentResource(load);
+
   return (
     <div className="insights-block">
       <dl className="detail-data">
@@ -60,9 +63,11 @@ function Insights({ item }: { item: DocumentItem }) {
           <dd>{formatDate(item.created_at)}</dd>
         </div>
       </dl>
+
       {item.requires_review && (
         <p className="workspace-note">Review the extracted values before relying on them.</p>
       )}
+
       {!insights.data ? (
         <LoadState
           error={insights.error}
@@ -72,9 +77,11 @@ function Insights({ item }: { item: DocumentItem }) {
       ) : (
         <>
           <p>Last processing attempt: {insights.data.attempts?.[0]?.outcome ?? 'Unavailable'}</p>
+
           {insights.data.attempts?.[0]?.error_code && (
             <p className="workspace-note">{insights.data.attempts[0].error_code}</p>
           )}
+
           {insights.data.fields?.length ? (
             <dl className="detail-data">
               {insights.data.fields.map((field) => (
@@ -106,6 +113,7 @@ function DocumentWorkspaceContent({ id }: { id: string }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [rename, setRename] = useState(false);
+
   const action = useRef<AbortController | null>(null);
   const notify = useNotification();
 
@@ -115,21 +123,35 @@ function DocumentWorkspaceContent({ id }: { id: string }) {
         documentApi.detail(id, signal),
         documentApi.index(id, signal),
       ]);
+
       return { item, index };
     },
     [id],
   );
-  const loadChats = useCallback((signal: AbortSignal) => conversationApi.list(id, signal), [id]);
+
+  const loadChats = useCallback(
+    (signal: AbortSignal) => conversationApi.list(id, signal),
+    [id],
+  );
+
   const doc = useDocumentResource(load);
   const chats = useDocumentResource(loadChats);
+
   const summaries = local ?? chats.data;
-  const active = summaries?.find((entry) => entry.id === search.get('chat')) ?? summaries?.[0];
+
+  const active =
+    summaries?.find((entry) => entry.id === search.get('chat')) ??
+    summaries?.[0];
 
   useEffect(() => () => action.current?.abort(), []);
+
   useEffect(() => () => action.current?.abort(), [active?.id]);
 
   function select(conversationId?: string) {
-    const next = new URLSearchParams(conversationId ? [['chat', conversationId]] : []);
+    const next = new URLSearchParams(
+      conversationId ? [['chat', conversationId]] : [],
+    );
+
     setSearch(next, { replace: true });
     setRename(false);
     setTab('assistant');
@@ -139,41 +161,75 @@ function DocumentWorkspaceContent({ id }: { id: string }) {
 
   function changed(chat: Conversation) {
     const { id: chatId, title, turn_count, updated_at } = chat;
-    const entry = { id: chatId, title, turn_count, updated_at };
+
+    const entry = {
+      id: chatId,
+      title,
+      turn_count,
+      updated_at,
+    };
+
     setLocal((current) => [
       entry,
-      ...(current ?? summaries ?? []).filter((existing) => existing.id !== chatId),
+      ...(current ?? summaries ?? []).filter(
+        (existing) => existing.id !== chatId,
+      ),
     ]);
   }
 
-  async function mutate(operation: (signal: AbortSignal) => Promise<void>) {
+  async function mutate(
+    operation: (signal: AbortSignal) => Promise<void>,
+  ) {
     if (action.current) return;
+
     const controller = new AbortController();
+
     action.current = controller;
     setBusy(true);
     setError('');
+
     try {
       await operation(controller.signal);
     } catch (failure) {
-      if (!controller.signal.aborted) setError(documentError(failure));
+      if (!controller.signal.aborted) {
+        setError(documentError(failure));
+      }
     } finally {
       action.current = null;
       setBusy(false);
     }
   }
 
+  function createConversation() {
+    if (busy || !summaries || summaries.length >= 100) return;
+
+    void mutate(async (signal) => {
+      const created = await conversationApi.create(id, 'New conversation', signal);
+      signal.throwIfAborted();
+      changed(created);
+      select(created.id);
+    });
+  }
+
   function openSource(page: number) {
     if (!Number.isSafeInteger(page) || page < 1) return;
+
     setSelectedPage(page);
     setTab('pdf');
   }
 
-  if (!doc.data)
+  if (!doc.data) {
     return (
       <div className="page">
-        <LoadState error={doc.error} reload={doc.reload} label="Loading the document workspace" />
+        <LoadState
+          error={doc.error}
+          reload={doc.reload}
+          label="Loading the document workspace"
+        />
       </div>
     );
+  }
+
   const { item, index } = doc.data;
 
   return (
@@ -185,12 +241,25 @@ function DocumentWorkspaceContent({ id }: { id: string }) {
     >
       <div className="workspace-heading">
         <div>
-          <Link className="text-link" to={`/documents/${encodeURIComponent(id)}`}>
+          <Link
+            className="text-link"
+            to={`/documents/${encodeURIComponent(id)}`}
+          >
             Back to document details
           </Link>
+
           <h1>{item.original_filename}</h1>
+
+          <p className="workspace-document-meta">
+            {formatSize(item.file_size_bytes)} · {index.state === 'indexed' ? 'Ready for AI' : 'Index not ready'}
+          </p>
         </div>
-        <div className="workspace-toggle" role="group" aria-label="Workspace panels">
+
+        <div
+          className="workspace-toggle"
+          role="group"
+          aria-label="Workspace panels"
+        >
           <Button
             aria-label="Show navigation panel"
             aria-pressed={navigation}
@@ -198,6 +267,7 @@ function DocumentWorkspaceContent({ id }: { id: string }) {
           >
             <PanelLeft size={17} />
           </Button>
+
           <Button
             aria-label="Show assistant panel"
             aria-pressed={assistant}
@@ -207,20 +277,37 @@ function DocumentWorkspaceContent({ id }: { id: string }) {
           </Button>
         </div>
       </div>
-      <div className="workspace-tabs" role="group" aria-label="Choose workspace view">
-        <Button aria-pressed={tab === 'navigation'} onClick={() => setTab('navigation')}>
+
+      <div
+        className="workspace-tabs"
+        role="group"
+        aria-label="Choose workspace view"
+      >
+        <Button
+          aria-pressed={tab === 'navigation'}
+          onClick={() => setTab('navigation')}
+        >
           <BookOpen size={16} />
           History
         </Button>
-        <Button aria-pressed={tab === 'pdf'} onClick={() => setTab('pdf')}>
+
+        <Button
+          aria-pressed={tab === 'pdf'}
+          onClick={() => setTab('pdf')}
+        >
           <FileText size={16} />
           PDF
         </Button>
-        <Button aria-pressed={tab === 'assistant'} onClick={() => setTab('assistant')}>
+
+        <Button
+          aria-pressed={tab === 'assistant'}
+          onClick={() => setTab('assistant')}
+        >
           <MessagesSquare size={16} />
           Assistant
         </Button>
       </div>
+
       <div className="workspace-grid">
         <aside
           className="workspace-panel workspace-navigation"
@@ -228,26 +315,33 @@ function DocumentWorkspaceContent({ id }: { id: string }) {
         >
           <header className="workspace-panel-header">
             <h2>Conversations</h2>
+
             <Button
-              className="icon-button"
+              className="workspace-new-chat"
+              variant="primary"
               aria-label="New conversation"
               busy={busy}
-              disabled={!summaries || summaries.length >= 100}
-              onClick={() =>
-                void mutate(async (signal) => {
-                  const created = await conversationApi.create(id, 'New conversation', signal);
-                  signal.throwIfAborted();
-                  changed(created);
-                  select(created.id);
-                })
-              }
+              disabled={busy || !summaries || summaries.length >= 100}
+              onClick={createConversation}
             >
-              <Plus size={17} />
+              <Plus size={17} aria-hidden="true" />
+              New chat
             </Button>
           </header>
+
           <div className="workspace-history">
+            {summaries && (
+              <p className="workspace-note workspace-history-count">
+                {summaries.length} {summaries.length === 1 ? 'conversation' : 'conversations'}
+              </p>
+            )}
+
             {!summaries ? (
-              <LoadState error={chats.error} reload={chats.reload} label="Loading conversations" />
+              <LoadState
+                error={chats.error}
+                reload={chats.reload}
+                label="Loading conversations"
+              />
             ) : summaries.length ? (
               <ul>
                 {summaries.map((entry) => (
@@ -258,14 +352,17 @@ function DocumentWorkspaceContent({ id }: { id: string }) {
                       disabled={busy}
                       onClick={() => select(entry.id)}
                     >
-                      {entry.title}
+                      <span className="workspace-chat-title">{entry.title}</span>
                     </Button>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="workspace-note">Start a conversation to ask about this PDF.</p>
+              <p className="workspace-note">
+                Select New chat to ask your first question about this PDF.
+              </p>
             )}
+
             {active && (
               <div className="workspace-history-actions">
                 <Button
@@ -278,24 +375,35 @@ function DocumentWorkspaceContent({ id }: { id: string }) {
                 >
                   Rename
                 </Button>
+
                 <Modal
                   key={active.id}
                   title="Delete conversation?"
                   description="This permanently removes the conversation and its saved answers."
                   trigger={
-                    <Button variant="ghost" disabled={busy} aria-label="Delete conversation">
+                    <Button
+                      variant="ghost"
+                      disabled={busy}
+                      aria-label="Delete conversation"
+                    >
                       <Trash2 size={17} />
                     </Button>
                   }
                 >
                   {error && <p role="alert">{error}</p>}
+
                   <Button
                     busy={busy}
                     onClick={() =>
                       void mutate(async (signal) => {
                         await conversationApi.remove(id, active.id, signal);
+
                         signal.throwIfAborted();
-                        const left = (summaries ?? []).filter((entry) => entry.id !== active.id);
+
+                        const left = (summaries ?? []).filter(
+                          (entry) => entry.id !== active.id,
+                        );
+
                         setLocal(left);
                         select(left[0]?.id);
                         notify('Conversation deleted.');
@@ -307,20 +415,33 @@ function DocumentWorkspaceContent({ id }: { id: string }) {
                 </Modal>
               </div>
             )}
+
             {rename && active && (
               <form
                 className="workspace-rename"
                 key={active.id}
                 onSubmit={(event) => {
                   event.preventDefault();
-                  const title = String(new FormData(event.currentTarget).get('title') ?? '').trim();
+
+                  const title = String(
+                    new FormData(event.currentTarget).get('title') ?? '',
+                  ).trim();
+
                   if (!title) {
                     setError('Enter a conversation title.');
                     return;
                   }
+
                   void mutate(async (signal) => {
-                    const updated = await conversationApi.rename(id, active.id, title, signal);
+                    const updated = await conversationApi.rename(
+                      id,
+                      active.id,
+                      title,
+                      signal,
+                    );
+
                     signal.throwIfAborted();
+
                     changed(updated);
                     setRename(false);
                   });
@@ -333,23 +454,37 @@ function DocumentWorkspaceContent({ id }: { id: string }) {
                   maxLength={120}
                   required
                 />
+
                 <Button type="submit" busy={busy}>
                   Save title
                 </Button>
               </form>
             )}
+
             {error && (
               <p role="alert" className="workspace-feedback">
                 {error}
               </p>
             )}
-            <Button variant="ghost" aria-expanded={insights} onClick={() => setInsights(!insights)}>
+
+            <Button
+              variant="ghost"
+              aria-expanded={insights}
+              onClick={() => setInsights(!insights)}
+            >
               Document insights
             </Button>
+
             {insights && <Insights item={item} />}
           </div>
         </aside>
-        <PdfViewer item={item} page={selectedPage} onPage={setSelectedPage} />
+
+        <PdfViewer
+          item={item}
+          page={selectedPage}
+          onPage={setSelectedPage}
+        />
+
         {active ? (
           <ChatPanel
             key={active.id}
@@ -360,21 +495,33 @@ function DocumentWorkspaceContent({ id }: { id: string }) {
             onChanged={changed}
           />
         ) : (
-          <section className="workspace-panel chat-panel" aria-label="AI assistant">
+          <section
+            className="workspace-panel chat-panel"
+            aria-label="AI assistant"
+          >
             <header className="workspace-panel-header">
               <h2>AI assistant</h2>
             </header>
+
             <State
               icon={<MessagesSquare size={22} />}
               title="Start a conversation"
               action={
                 <Button
+                  variant="primary"
+                  busy={busy}
                   onClick={() => {
                     setTab('navigation');
                     setNavigation(true);
+
+                    if (summaries?.length === 0) {
+                      createConversation();
+                    }
                   }}
                 >
-                  Open conversation history
+                  {summaries?.length === 0
+                    ? 'Start new chat'
+                    : 'Open conversation history'}
                 </Button>
               }
             >
@@ -389,5 +536,6 @@ function DocumentWorkspaceContent({ id }: { id: string }) {
 
 export function DocumentWorkspace() {
   const { id = '' } = useParams();
+
   return <DocumentWorkspaceContent key={id} id={id} />;
 }

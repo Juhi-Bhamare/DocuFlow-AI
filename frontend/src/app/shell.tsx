@@ -1,8 +1,9 @@
+
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   Files,
+  House,
   LayoutGrid,
-  Layers3,
   Menu,
   MessagesSquare,
   Settings,
@@ -10,26 +11,57 @@ import {
   X,
 } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import {
+  Link,
+  NavLink,
+  Outlet,
+  useLocation,
+  useNavigate,
+} from 'react-router';
+
 import { sessionStore } from '../features/auth/session';
 import { useAuthAction } from '../features/auth/use-auth-action';
 import { ThemeMenu } from '../shared/theme/theme-menu';
 import { AccountThemeMenu } from '../features/settings/preference-settings';
 import { Button } from '../shared/ui/primitives';
 
-const navigation = [
-  { to: '/', label: 'Overview', Icon: LayoutGrid },
+const publicNavigation = [
+  { to: '/', label: 'Overview', Icon: House },
+];
+
+const workspaceNavigation = [
   { to: '/workspace', label: 'Dashboard', Icon: LayoutGrid },
   { to: '/documents', label: 'Documents', Icon: Files },
   { to: '/conversations', label: 'Conversations', Icon: MessagesSquare },
   { to: '/settings', label: 'Settings', Icon: Settings },
-  { to: '/components', label: 'Components', Icon: Layers3 },
 ];
 
-function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+const navigation = [
+  ...publicNavigation,
+  ...workspaceNavigation,
+];
+
+type SidebarProps = {
+  authenticated: boolean;
+  onNavigate?: () => void;
+};
+
+function Sidebar({
+  authenticated,
+  onNavigate,
+}: SidebarProps) {
+  const items = authenticated
+    ? workspaceNavigation
+    : publicNavigation;
+
   return (
     <>
-      <Link className="brand" to="/" onClick={onNavigate}>
+      <Link
+        className="brand"
+        to={authenticated ? '/workspace' : '/'}
+        onClick={onNavigate}
+        aria-label="DocuFlow AI home"
+      >
         <span className="brand-icon">
           <Files size={21} aria-hidden="true" />
         </span>
@@ -38,24 +70,36 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <small>Document intelligence</small>
         </span>
       </Link>
-      <nav aria-label="Main navigation" className="navigation">
-        <p>Workspace</p>
-        {navigation.map(({ to, label, Icon }) => (
+
+      <nav
+        aria-label="Main navigation"
+        className="navigation"
+      >
+        <p>{authenticated ? 'Workspace' : 'Explore'}</p>
+
+        {items.map(({ to, label, Icon }) => (
           <NavLink
             key={to}
             to={to}
             end={to !== '/documents' && to !== '/settings'}
             onClick={onNavigate}
-            className={({ isActive }) => (isActive ? 'selected' : '')}
+            className={({ isActive }) =>
+              isActive ? 'selected' : ''
+            }
           >
             <Icon size={18} aria-hidden="true" />
             {label}
           </NavLink>
         ))}
       </nav>
+
       <div className="sidebar-footer">
         <ShieldCheck size={17} aria-hidden="true" />
-        <span>Local-first workspace</span>
+        <span>
+          {authenticated
+            ? 'Local-first workspace'
+            : 'Privacy-first document AI'}
+        </span>
       </div>
     </>
   );
@@ -65,27 +109,50 @@ export function Shell() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const session = useSyncExternalStore(sessionStore.subscribe, sessionStore.getSnapshot);
+
+  const session = useSyncExternalStore(
+    sessionStore.subscribe,
+    sessionStore.getSnapshot,
+  );
+
   const logout = useAuthAction();
+
+  const authenticated = session.status === 'authenticated';
+  const anonymous = session.status === 'anonymous';
+
+  const isDocumentWorkspace =
+    /^\/documents\/[^/]+\/workspace$/.test(pathname);
+
   const section =
     navigation.find(
-      (item) => item.to === pathname || (item.to !== '/' && pathname.startsWith(item.to + '/')),
-    )?.label ?? 'Account';
+      (item) =>
+        item.to === pathname ||
+        (item.to !== '/' && pathname.startsWith(item.to + '/')),
+    )?.label ??
+    (pathname === '/components' ? 'Components' : 'Account');
+
   return (
     <div
       className={
-        /^\/documents\/[^/]+\/workspace$/.test(pathname) ? 'shell shell--workspace' : 'shell'
+        isDocumentWorkspace
+          ? 'shell shell--workspace'
+          : 'shell'
       }
     >
       <a href="#main-content" className="skip-link">
         Skip to content
       </a>
+
       <aside className="desktop-sidebar">
-        <Sidebar />
+        <Sidebar authenticated={authenticated} />
       </aside>
+
       <div className="shell-body">
         <header className="topbar">
-          <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
+          <Dialog.Root
+            open={drawerOpen}
+            onOpenChange={setDrawerOpen}
+          >
             <Dialog.Trigger asChild>
               <Button
                 variant="ghost"
@@ -95,11 +162,23 @@ export function Shell() {
                 <Menu size={21} aria-hidden="true" />
               </Button>
             </Dialog.Trigger>
+
             <Dialog.Portal>
               <Dialog.Overlay className="overlay" />
-              <Dialog.Content className="drawer" aria-describedby={undefined}>
-                <Dialog.Title className="sr-only">Workspace navigation</Dialog.Title>
-                <Sidebar onNavigate={() => setDrawerOpen(false)} />
+
+              <Dialog.Content
+                className="drawer"
+                aria-describedby={undefined}
+              >
+                <Dialog.Title className="sr-only">
+                  Application navigation
+                </Dialog.Title>
+
+                <Sidebar
+                  authenticated={authenticated}
+                  onNavigate={() => setDrawerOpen(false)}
+                />
+
                 <Dialog.Close
                   className="button button--ghost icon-button modal-close"
                   aria-label="Close navigation"
@@ -109,18 +188,24 @@ export function Shell() {
               </Dialog.Content>
             </Dialog.Portal>
           </Dialog.Root>
+
           <div className="breadcrumbs">
-            <span>Workspace</span>
+            <span>
+              {authenticated ? 'Workspace' : 'DocuFlow AI'}
+            </span>
             <span aria-hidden="true">/</span>
             <strong>{section}</strong>
           </div>
-          {session.status === 'authenticated' ? <AccountThemeMenu /> : <ThemeMenu />}
-          {session.status === 'authenticated' ? (
+
+          {authenticated ? <AccountThemeMenu /> : <ThemeMenu />}
+
+          {authenticated ? (
             <Button
               busy={logout.busy}
               onClick={() =>
                 void logout.run(async () => {
                   await sessionStore.logout();
+                  setDrawerOpen(false);
                   navigate('/sign-in', { replace: true });
                 })
               }
@@ -128,19 +213,24 @@ export function Shell() {
               Sign out
             </Button>
           ) : (
-            session.status === 'anonymous' && (
-              <Link to="/sign-in" className="button button--secondary">
+            anonymous && (
+              <Link
+                to="/sign-in"
+                className="button button--secondary"
+              >
                 Sign in
               </Link>
             )
           )}
         </header>
+
         <main id="main-content" tabIndex={-1}>
           {logout.error && (
             <p role="alert" className="shell-auth-error">
               {logout.error}
             </p>
           )}
+
           <Outlet />
         </main>
       </div>
