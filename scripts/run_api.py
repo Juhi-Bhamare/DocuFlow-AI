@@ -1,7 +1,11 @@
+
 # DOCUFLOW AI - LOCAL API SERVER LAUNCHER
 
 import logging
+import os
+import shutil
 
+from pathlib import Path
 from copy import deepcopy
 
 import uvicorn
@@ -9,7 +13,55 @@ from uvicorn.config import LOGGING_CONFIG
 
 
 # ==========================================
-# 1. SAFE SERVER LOG FORMATTER
+# 1. AUTOMATIC TESSERACT DISCOVERY
+# ==========================================
+
+def configure_tesseract() -> bool:
+    """Make Tesseract available to the local API process."""
+
+    # Respect an existing working PATH configuration.
+    if shutil.which("tesseract"):
+        return True
+
+    # Other operating systems normally use PATH.
+    if os.name != "nt":
+        return False
+
+    # Discover standard Windows installation directories.
+    installation_roots = [
+        os.environ.get("ProgramFiles"),
+        os.environ.get("ProgramW6432"),
+        os.environ.get("ProgramFiles(x86)"),
+    ]
+
+    for root in installation_roots:
+
+        if not root:
+            continue
+
+        directory = Path(root) / "Tesseract-OCR"
+        executable = directory / "tesseract.exe"
+
+        if executable.is_file():
+
+            existing_path = os.environ.get("PATH", "")
+
+            os.environ["PATH"] = os.pathsep.join(
+                part
+                for part in (
+                    str(directory),
+                    existing_path,
+                )
+                if part
+            )
+
+            return shutil.which("tesseract") is not None
+
+    return False
+
+
+# ==========================================
+# 2. SAFE SERVER LOG FORMATTER
 # ==========================================
 
 class SafeServerFormatter(logging.Formatter):
@@ -49,7 +101,7 @@ class SafeServerFormatter(logging.Formatter):
 
 
 # ==========================================
-# 2. BUILD SERVER LOG CONFIGURATION
+# 3. BUILD SERVER LOG CONFIGURATION
 # ==========================================
 
 def build_log_config() -> dict:
@@ -75,10 +127,12 @@ def build_log_config() -> dict:
 
 
 # ==========================================
-# 3. START LOCAL API SERVER
+# 4. START LOCAL API SERVER
 # ==========================================
 
 def run_server() -> None:
+
+    ocr_available = configure_tesseract()
 
     print("=" * 60)
     print("DOCUFLOW AI - LOCAL API SERVER")
@@ -86,6 +140,12 @@ def run_server() -> None:
     print("API:     http://127.0.0.1:8000")
     print("Swagger: http://127.0.0.1:8000/docs")
     print("Mode:    Local development")
+
+    if ocr_available:
+        print("OCR:     Tesseract detected")
+    else:
+        print("OCR:     Tesseract not detected")
+
     print("=" * 60, flush=True)
 
     uvicorn.run(
@@ -100,7 +160,7 @@ def run_server() -> None:
 
 
 # ==========================================
-# 4. ENTRY POINT
+# 5. ENTRY POINT
 # ==========================================
 
 if __name__ == "__main__":
