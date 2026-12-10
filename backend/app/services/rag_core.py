@@ -117,14 +117,12 @@ def select_sources(
             include_all=True,
         )
 
-        # Preserve the original document reading order.
         ranked.sort(
             key=lambda item: item[0].index
         )
 
         return evidence(ranked)
 
-    # Larger documents retain bounded semantic retrieval.
     return evidence(
         rank_chunks(
             query_vector,
@@ -178,7 +176,6 @@ def answer_schema(sources):
 
 
 def retrieval_question(question, history=()):
-    # Whole-document summaries do not need previous questions.
     if is_document_summary(question):
         return question
 
@@ -229,7 +226,7 @@ def prompt(question, sources, language, *, history=()):
         "Otherwise return status answered, a factual answer, "
         "and at least one source_id supporting it. "
         "Use only supplied source IDs. "
-        "Do not repeat source IDs. "
+        "Do not repeat source IDs in the sources list. "
         "Never return an empty answer. "
         f"Keep the answer within {MAX_ANSWER_LENGTH} characters. "
         f"Reply in {language_instruction}. "
@@ -249,6 +246,21 @@ def prompt(question, sources, language, *, history=()):
             "Do not reject an otherwise useful summary merely "
             "because some requested details are unavailable. "
             "Clearly acknowledge any limits in the available evidence."
+        )
+
+    # Explicit account language preferences take priority over
+    # the language used in the question and document evidence.
+    if language in ("hi", "mr"):
+        selected_language = {
+            "hi": "Hindi",
+            "mr": "Marathi",
+        }[language]
+
+        system += (
+            f" IMPORTANT: Write the answer field in "
+            f"{selected_language} using Devanagari script, "
+            "even if the question and evidence are in English. "
+            "Keep JSON keys, status values and source IDs unchanged."
         )
 
     user_data = {
