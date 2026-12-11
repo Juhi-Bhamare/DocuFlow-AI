@@ -415,3 +415,32 @@ of sensitive financial or business documents.
 
 AI-generated answers and extracted financial information should
 always be verified against their original sources.
+
+---
+
+## Application Screenshots
+
+### AI Document Workspace
+Interactive PDF viewer with local LLM-powered conversations,
+semantic retrieval and page-level source citations.
+
+![AI Document Workspace](docs/screenshots/ai-workspace.png)
+
+### Dashboard
+Centralized workspace for document management, processing
+statistics and recent document activity.
+
+![Dashboard](docs/screenshots/dashboard.png)
+
+### Document Processing and Indexing
+Automated document classification, text extraction and
+semantic indexing using BGE-M3 embeddings.
+
+![Document Processing](docs/screenshots/document-processing.png)
+
+### Financial Data Extraction
+Structured extraction of invoice details, vendor information,
+subtotal, tax, total amount and processing history.
+
+![Financial Data Extraction](docs/screenshots/financial-extraction.png)
+
