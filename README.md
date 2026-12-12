@@ -13,6 +13,19 @@
 ![Ollama](https://img.shields.io/badge/Ollama-Local_AI-black)
 ![Status](https://img.shields.io/badge/Status-Working_MVP-success)
 
+
+
+## Demo
+
+![DocuFlow AI demo: asking questions about a scanned Marathi invoice](https://github.com/user-attachments/assets/38d5eefa-e9d0-423d-a4af-429aee54dac7)
+
+Upload a scanned Marathi invoice → OCR and local indexing (bge-m3) → ask questions in plain language → get an answer cited to its source page. When the document has no evidence for an answer, DocuFlow says so instead of guessing.
+
+**Full walkthrough (1:39):**
+
+https://github.com/user-attachments/assets/3a9c416e-9b49-4f5c-bcca-bbfc1df6d580
+
+
 ## Overview
 
 DocuFlow AI is a full-stack, local-first document intelligence platform
